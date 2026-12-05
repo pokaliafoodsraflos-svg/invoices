@@ -1,3 +1,6 @@
+
+index (2).html
+100%
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -380,7 +383,7 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 <div id="login-screen" class="login-wrap">
   <div class="login-card">
     <div class="brand">
-      <img class="login-logo" id="login-logo-img" src="${LOGO}" alt="Pokalia Foods">
+      <img class="login-logo" id="login-logo-img" alt="Pokalia Foods">
       <div>
         <div class="brand-name">بوكاليا فودز</div>
         <div class="tiny muted">Pokalia Foods</div>
@@ -2084,6 +2087,7 @@ async function boot(fromLogin = false) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  try { const lg = document.getElementById("login-logo-img"); if (lg) lg.src = LOGO; } catch (e) {}
   $("#login-btn").onclick = doLogin;
   $("#login-code").addEventListener("input", e => { loginCode = e.target.value.replace(/\D/g, ""); renderLogin(); });
   $("#login-code").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
@@ -3802,3 +3806,4 @@ if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
 </script>
 </body>
 </html>
+Displaying index (2).html.
