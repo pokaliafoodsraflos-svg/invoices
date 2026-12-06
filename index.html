@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -1139,7 +1138,7 @@ const state = {
 const DEFAULT_SETTINGS = {
   company_name: "بوكاليا فودز", company_name_en: "Pokalia Foods",
   tax_no: "000000000", phone: "", address: "القاهرة - مصر", governorate: "القاهرة",
-  logo_url: "", invoice_prefix: "INV-", next_serial: "1", default_vat: "14",
+  logo_url: "", invoice_prefix: "INV-", next_serial: "1", default_vat: "14", tax_serial_last: "",
   currency: "EGP", footer_note: "شكراً لتعاملكم معنا — البضاعة المباعة لا تُرد ولا تُستبدل بعد 3 أيام",
   terms: "الدفع خلال 30 يوم من تاريخ الفاتورة"
 };
@@ -1576,13 +1575,68 @@ const Mock = {
           const i = this.inv(id); if (!i) return;
           const c = this.cust(i.customer_id);
           (i.lines || []).forEach(l => rows.push({
-            invoice_no: i.invoice_no, doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
+            invoice_no: String(i.tax_invoice_no || "").trim() || i.invoice_no, internal_no: i.invoice_no, po_no: i.po_no || "",
+            doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
             receiver_type: c.customer_type === "company" ? "شركة" : "فرد", receiver_tax: c.tax_no || "", receiver_name: c.name,
             code: l.code, description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
             currency: "EGP", rate: 1, tax_type: "T1", tax_rate: num(l.tax_rate) || 14, withholding: "", governorate: c.governorate || ""
           }));
         });
         return ok({ rows });
+      }
+      case "assignTaxNumbers": {
+        const ids = (p.ids || []).map(String);
+        if (!ids.length) err("مفيش فواتير محددة");
+        let counter = Math.max(0, Math.floor(num(p.last_no)));
+        db.invoices.forEach(i => { const n = Number(String(i.tax_invoice_no || "").replace(/\D/g, "")) || 0; if (n > counter) counter = n; });
+        const assigned = [], skipped = [];
+        const picked = ids.map(id => db.invoices.find(i => String(i.id) === id)).filter(Boolean)
+          .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : num(a.serial) - num(b.serial)));
+        picked.forEach(i => {
+          if (i.doc_type === "credit_note") { skipped.push({ id: i.id, invoice_no: i.invoice_no, reason: "credit_note" }); return; }
+          const cur = String(i.tax_invoice_no || "").trim();
+          if (cur) { assigned.push({ id: i.id, invoice_no: i.invoice_no, tax_no: cur, existing: true }); return; }
+          counter += 1;
+          i.tax_invoice_no = String(counter);
+          i.tax_assigned_at = new Date().toISOString();
+          assigned.push({ id: i.id, invoice_no: i.invoice_no, tax_no: String(counter), existing: false });
+        });
+        if (counter > num(db.settings.tax_serial_last)) db.settings.tax_serial_last = String(counter);
+        this.save();
+        return ok({ assigned, skipped, last_no: counter });
+      }
+      case "setTaxNumber": {
+        const i = this.inv(p.id); if (!i) err("الفاتورة غير موجودة");
+        const tax = String(p.tax_no == null ? "" : p.tax_no).trim();
+        if (tax && !/^[0-9]{1,12}$/.test(tax)) err("الرقم الضريبي لازم أرقام فقط");
+        i.tax_invoice_no = tax;
+        i.tax_assigned_at = tax ? new Date().toISOString() : "";
+        if (tax && Number(tax) > num(db.settings.tax_serial_last)) db.settings.tax_serial_last = String(Number(tax));
+        this.save();
+        return ok({ id: i.id, tax_no: tax });
+      }
+      case "importEtaNumbers": {
+        const byNo = {}, byTax = {};
+        db.invoices.forEach(i => {
+          if (i.invoice_no) byNo[String(i.invoice_no).trim().toUpperCase()] = i;
+          if (i.tax_invoice_no) byTax[String(i.tax_invoice_no).trim()] = i;
+        });
+        const matched = [], unmatched = [], conflicts = [];
+        (p.rows || []).forEach((r, idx) => {
+          const invNo = String(r.invoice_no || "").trim();
+          const tax = String(r.tax_no || "").replace(/\D/g, "");
+          if (!invNo && !tax) return;
+          let hit = invNo ? byNo[invNo.toUpperCase()] : null;
+          if (!hit && tax && byTax[tax]) hit = byTax[tax];
+          if (!hit) { unmatched.push({ row: idx + 1, invoice_no: invNo, tax_no: tax }); return; }
+          const cur = String(hit.tax_invoice_no || "").trim();
+          if (cur && tax && cur !== tax) { conflicts.push({ row: idx + 1, invoice_no: hit.invoice_no, system: cur, eta: tax }); return; }
+          if (!cur && tax) { hit.tax_invoice_no = tax; hit.tax_assigned_at = new Date().toISOString(); }
+          matched.push({ id: hit.id, invoice_no: hit.invoice_no, tax_no: tax || cur, existing: !!cur });
+        });
+        if (p.dryRun) return ok({ matched, unmatched, conflicts, dryRun: true });
+        this.save();
+        return ok({ matched, unmatched, conflicts });
       }
       case "backup": {
         return ok({ backup: { at: new Date().toISOString(), settings: db.settings, customers: db.customers, products: db.products, branches: db.branches, prices: db.prices, invoices: db.invoices, payments: db.payments, stock: db.stock } });
@@ -2254,7 +2308,7 @@ VIEWS.dashboard = async function (view) {
 };
 
 /* ---------- قائمة الفواتير ---------- */
-const invFilter = { q: "", status: "all", from: "", to: "", sel: new Set() };
+const invFilter = { q: "", status: "all", from: "", to: "", noTax: false, sel: new Set() };
 VIEWS.invoices = async function (view) {
   const list = () => {
     const f = invFilter;
@@ -2262,6 +2316,7 @@ VIEWS.invoices = async function (view) {
       .filter(i => f.status === "all" || i.status === f.status)
       .filter(i => !f.from || i.date >= f.from)
       .filter(i => !f.to || i.date <= f.to)
+      .filter(i => !f.noTax || !String(i.tax_invoice_no || "").trim())
       .filter(i => {
         if (!f.q) return true;
         const c = customerById(i.customer_id);
@@ -2283,6 +2338,7 @@ VIEWS.invoices = async function (view) {
         <input class="input" type="date" id="f-from" value="${invFilter.from}" style="max-width:150px" title="من تاريخ">
         <input class="input" type="date" id="f-to" value="${invFilter.to}" style="max-width:150px" title="إلى تاريخ">
         <div class="spacer"></div>
+        <label class="check" style="font-size:12.5px"><input type="checkbox" id="f-notax" ${invFilter.noTax ? "checked" : ""}> بدون رقم ضريبي</label>
         <label class="check" style="font-size:12.5px"><input type="checkbox" id="sel-all"> تحديد الكل</label>
       </div>
     </div>
@@ -2309,7 +2365,7 @@ VIEWS.invoices = async function (view) {
         <input type="checkbox" class="sel-one" data-id="${esc(i.id)}" ${invFilter.sel.has(i.id) ? "checked" : ""} style="width:20px;height:20px;accent-color:var(--accent)">
         <a class="li-main" href="#/invoice/${esc(i.id)}" style="color:inherit">
           <div class="li-title">${esc(c.name || "—")}</div>
-          <div class="li-sub">${esc(i.invoice_no)} • ${fmtDate(i.date)} ${i.doc_type === "credit_note" ? "• إشعار دائن" : ""}${i._pending ? " • بانتظار المزامنة" : ""}</div>
+          <div class="li-sub">${esc(i.invoice_no)}${i.tax_invoice_no ? ` • ضريبي <span class="ltr">${esc(i.tax_invoice_no)}</span>` : (i.doc_type === "credit_note" ? "" : ` • <span style="color:var(--warn)">بدون رقم ضريبي</span>`)} • ${fmtDate(i.date)} ${i.doc_type === "credit_note" ? "• إشعار دائن" : ""}${i._pending ? " • بانتظار المزامنة" : ""}</div>
         </a>
         <div class="li-side"><div class="li-amount num">${money(i.total)}</div>${statusBadge(i.status)}</div>
       </div>`;
@@ -2337,6 +2393,7 @@ VIEWS.invoices = async function (view) {
   $("#f-status").addEventListener("change", e => { invFilter.status = e.target.value; renderList(); });
   $("#f-from").addEventListener("change", e => { invFilter.from = e.target.value; renderList(); });
   $("#f-to").addEventListener("change", e => { invFilter.to = e.target.value; renderList(); });
+  $("#f-notax").addEventListener("change", e => { invFilter.noTax = e.target.checked; renderList(); });
 
   $("#print-sel").onclick = async () => {
     const ids = [...invFilter.sel];
@@ -2352,18 +2409,57 @@ VIEWS.invoices = async function (view) {
     invs.forEach(i => rows.push([i.invoice_no, DOC_LABEL[i.doc_type] || "فاتورة", i.date, customerById(i.customer_id).name || "", customerById(i.customer_id).tax_no || "", branchById(i.branch_id).name || "", num(i.subtotal), num(i.vat_amount), num(i.total), num(i.paid), num(i.total) - num(i.paid), STATUS_LABEL[i.status] || i.status]));
     exportXlsx(`فواتير-${todayISO()}.xlsx`, rows, "الفواتير", [16, 12, 12, 26, 18, 16, 14, 12, 12, 12, 12, 14]);
   };
-  $("#exp-eta").onclick = async () => {
-    const ids = [...invFilter.sel];
-    if (!ids.length) return;
-    const btn = $("#exp-eta"); btn.disabled = true; btn.textContent = "جارٍ التحضير…";
-    try {
-      const r = await api("etaRows", { ids });
-      if (!r.rows.length) { toast("لا توجد بنود للتصدير", "err"); return; }
-      exportEta(r.rows);
-      toast("تم تصدير ملف ETA", "ok");
-    } catch (e) { toast(e.message || "تعذر التصدير", "err"); }
-    finally { btn.disabled = false; btn.innerHTML = icon("download") + " ETA"; }
-  };
+  $("#exp-eta").onclick = () => etaSheet([...invFilter.sel]);
+
+  /* نافذة الترقيم الضريبي قبل تصدير ETA */
+  function etaSheet(ids) {
+    const invs = ids.map(id => state.invoices.find(i => i.id === id)).filter(Boolean);
+    if (!invs.length) return toast("مفيش فواتير محددة", "err");
+    const cns = invs.filter(i => i.doc_type === "credit_note");
+    const work = invs.filter(i => i.doc_type !== "credit_note");
+    const have = work.filter(i => String(i.tax_invoice_no || "").trim());
+    const need = work.filter(i => !String(i.tax_invoice_no || "").trim())
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : num(a.serial) - num(b.serial)));
+    const last = String(state.settings.tax_serial_last || "").trim();
+    openSheet(`<div class="sheet-head"><h3>تصدير ETA</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:12px">
+        <span class="badge info">${work.length} فاتورة</span>
+        <span class="badge ok">${have.length} عندها رقم ضريبي</span>
+        <span class="badge ${need.length ? "warn" : "mute"}">${need.length} هتاخد رقم جديد</span>
+        ${cns.length ? `<span class="badge mute">${cns.length} إشعار دائن</span>` : ""}
+      </div>
+      <div class="field"><label>آخر رقم فاتورة ضريبية مسجل عندك</label>
+        <input class="input ltr num" id="eta-last" type="number" inputmode="numeric" value="${esc(last)}" placeholder="مثال: 1520">
+        <span class="tiny muted">الترقيم متسلسل على الشركة كلها. الفواتير اللي عندها رقم بتفضل بيه زي ما هو.</span></div>
+      ${need.length ? `<div class="table-wrap" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
+        ${need.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="ltr">${esc(i.invoice_no)}</td><td>${fmtDate(i.date)}</td><td>${esc(customerById(i.customer_id).name || "")}</td><td class="num">${last === "" ? "?" : num(last) + k + 1}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="small muted">كل الفواتير المحددة عندها رقم ضريبي بالفعل — التصدير هيستخدمه.</p>`}
+      <div class="row sheet-foot">
+        <button class="btn btn-primary" id="eta-go" style="flex:1">${icon("download")} ${need.length ? "ترقيم وتصدير" : "تصدير"}</button>
+        <button class="btn" data-close>إلغاء</button>
+      </div>`);
+    $("#eta-go").onclick = async () => {
+      const raw = $("#eta-last").value.trim();
+      if (need.length && raw === "") return toast("اكتب آخر رقم فاتورة ضريبية عندك (0 لو لسه مفيش)", "err");
+      const lastNo = raw === "" ? 0 : Math.floor(num(raw));
+      if (lastNo < 0) return toast("الرقم غير صحيح", "err");
+      const btn = $("#eta-go"); btn.disabled = true; btn.textContent = "جارٍ التنفيذ…";
+      try {
+        let got = 0;
+        if (need.length) {
+          const a = await api("assignTaxNumbers", { ids: work.map(i => i.id), last_no: lastNo });
+          got = (a.assigned || []).filter(x => !x.existing).length;
+          await refreshData();
+        }
+        const r = await api("etaRows", { ids });
+        if (!r.rows.length) { toast("لا توجد بنود للتصدير", "err"); btn.disabled = false; btn.textContent = "تصدير"; return; }
+        exportEta(r.rows);
+        closeOverlay();
+        toast(got ? `تم ترقيم ${got} فاتورة وتصدير ملف ETA` : "تم تصدير ملف ETA", "ok");
+        render();
+      } catch (e) { toast(e.message || "تعذر التصدير", "err"); btn.disabled = false; btn.textContent = "تصدير"; }
+    };
+  }
   renderList(); updateSelBar();
 };
 
@@ -2802,7 +2898,8 @@ function docHtml(inv, lines, opts = {}) {
         <small>${esc(s.address || "")}${s.phone ? " • ت: " + esc(s.phone) : ""}</small>
       </div>
       <div class="doc-title"><div class="t1">${titleAr}</div><div class="t2">${titleEn}</div>
-        <div class="tiny" style="margin-top:4px">${esc(inv.invoice_no)}</div></div>
+        <div class="tiny" style="margin-top:4px">${esc(inv.invoice_no)}</div>
+        ${inv.tax_invoice_no ? `<div class="tiny" style="margin-top:2px">رقم ضريبي: <span class="ltr">${esc(inv.tax_invoice_no)}</span></div>` : ""}</div>
     </div>
     <div class="doc-meta">
       <div><span>التاريخ / Date</span><strong>${fmtDate(inv.date)}</strong></div>
@@ -2811,6 +2908,7 @@ function docHtml(inv, lines, opts = {}) {
       <div><span>الرقم الضريبي / Tax No.</span><strong class="ltr">${esc(c.tax_no || "—")}</strong></div>
       <div><span>الفرع / Branch</span><strong>${esc(b.name || "—")}</strong></div>
       <div><span>أمر شراء / PO</span><strong>${esc(inv.po_no || "—")}</strong></div>
+      <div><span>رقم الفاتورة الضريبية</span><strong class="ltr">${esc(inv.tax_invoice_no || "—")}</strong></div>
       ${isCN && inv.ref_invoice_id ? `<div><span>مقابل فاتورة</span><strong>${esc((invoiceById(inv.ref_invoice_id) || {}).invoice_no || inv.ref_invoice_id)}</strong></div>` : ""}
     </div>
     <table>
@@ -2848,6 +2946,7 @@ function mobDocHtml(inv, lines) {
     ["الاستحقاق", inv.due_date ? fmtDate(inv.due_date) : "—"],
     ["الفرع", b.name || "—"],
     inv.po_no ? ["أمر شراء", inv.po_no] : null,
+    inv.tax_invoice_no ? ["رقم ضريبي", inv.tax_invoice_no] : null,
     (isCN && inv.ref_invoice_id) ? ["مقابل فاتورة", (invoiceById(inv.ref_invoice_id) || {}).invoice_no || inv.ref_invoice_id] : null
   ].filter(Boolean);
   return `<div class="mob-doc no-print">
@@ -2858,7 +2957,7 @@ function mobDocHtml(inv, lines) {
         <div class="m-title">
           <div class="t1">${isCN ? "إشعار دائن" : "فاتورة ضريبية"}</div>
           <div class="t2">${isCN ? "CREDIT NOTE" : "TAX INVOICE"}</div>
-          <div class="t3">${esc(inv.invoice_no)}</div>
+          <div class="t3">${esc(inv.invoice_no)}${inv.tax_invoice_no ? " • ضريبي " + esc(inv.tax_invoice_no) : ""}</div>
         </div>
       </div>
       <div class="m-meta">${meta.map(([k, v]) => `<div class="mr"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
@@ -2903,6 +3002,10 @@ VIEWS.view = async function (view, id, autoPrint) {
     <div class="view-head">
       <button class="icon-btn" onclick="location.hash='#/invoices'">${icon("back")}</button>
       <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:16px">${esc(inv.invoice_no)} ${docBadge(inv.doc_type)}</div>
+        <div class="tiny" style="margin-top:3px;display:flex;gap:6px;flex-wrap:wrap">
+          ${inv.tax_invoice_no ? `<span class="badge ok">ضريبي <span class="ltr">${esc(inv.tax_invoice_no)}</span></span>` : (inv.doc_type === "credit_note" ? "" : `<span class="badge warn">بدون رقم ضريبي</span>`)}
+          ${inv.po_no ? `<span class="badge mute">PO ${esc(inv.po_no)}</span>` : ""}
+        </div>
         <div class="tiny muted">${esc(c.name || "")} • ${fmtDate(inv.date)}</div></div>
       ${statusBadge(inv.status)}
     </div>
@@ -2912,6 +3015,7 @@ VIEWS.view = async function (view, id, autoPrint) {
         ${inv.status !== "void" && !inv._pending ? `<a class="btn btn-sm" href="#/invoice/edit/${esc(inv.id)}">${icon("edit")} تعديل</a>
         <button class="btn btn-sm" id="v-pay">${icon("wallet")} دفعة</button>
         <button class="btn btn-sm" id="v-cn">${icon("file")} إشعار دائن</button>
+        <button class="btn btn-sm" id="v-tax">${icon("file")} رقم ضريبي</button>
         <button class="btn btn-sm btn-danger" id="v-void">${icon("x")} إلغاء</button>` : ""}
       </div>
       ${inv._pending ? `<p class="small" style="color:var(--warn);margin:8px 0 0">${icon("alert")} محفوظة على الجهاز ولم تُرسل للسيرفر بعد.</p>` : ""}
@@ -2953,6 +3057,23 @@ VIEWS.view = async function (view, id, autoPrint) {
     try { const r = await api("creditNote", { id: inv.id, reason: why, date: todayISO() }); await refreshData(); toast("تم إصدار " + r.invoice.invoice_no, "ok"); location.hash = "#/invoice/" + r.invoice.id; }
     catch (e) { toast(e.message || "تعذر الإصدار", "err"); }
   };
+  const vtax = $("#v-tax");
+  if (vtax) vtax.onclick = async () => {
+    const v = await confirmDlg({
+      title: "الرقم الضريبي للفاتورة",
+      message: "اكتب رقم الفاتورة الضريبية المسجل في ETA. سيبه فاضي لو الفاتورة مش مسجلة.",
+      input: true, inputLabel: "رقم الفاتورة الضريبية", inputValue: inv.tax_invoice_no || "", okText: "حفظ"
+    });
+    if (v === null) return;
+    if (v && !/^[0-9]{1,12}$/.test(v)) return toast("الرقم لازم أرقام فقط", "err");
+    try {
+      if (!state.online) return toast("محتاج إنترنت لحفظ الرقم الضريبي", "err");
+      await api("setTaxNumber", { id: inv.id, tax_no: v });
+      await refreshData();
+      toast(v ? "تم حفظ الرقم الضريبي" : "تم مسح الرقم الضريبي", "ok");
+      render();
+    } catch (e) { toast(e.message || "تعذر الحفظ", "err"); }
+  };
   const vd = $("#v-void");
   if (vd) vd.onclick = async () => {
     const why = await confirmDlg({ title: "إلغاء الفاتورة", message: "الإلغاء بيرجع المخزون ويلغي الرصيد، والفاتورة تفضل في السجل. مفيش رجوع.", input: true, inputLabel: "سبب الإلغاء", okText: "إلغاء الفاتورة", danger: true });
@@ -2986,11 +3107,16 @@ VIEWS.statement = async function (view, r) {
     try { d = await api("statement", { customer_id: cid, from, to }); }
     catch (e) { d = Local.statement(cid, from, to); }
     const rows = d.rows || [];
+    const periodDebit = round2(rows.reduce((s2, x) => s2 + num(x.debit), 0));
+    const periodCredit = round2(rows.reduce((s2, x) => s2 + num(x.credit), 0));
+    const periodNet = round2(periodDebit - periodCredit);
     $("#st-body").innerHTML = `
       <div class="card">
-        <div class="card-head"><div><h3>${esc(c.name || "")}</h3><div class="tiny muted">${esc(c.code || "")} ${c.tax_no ? "• " + esc(c.tax_no) : ""} ${c.phone ? "• " + esc(c.phone) : ""}</div></div></div>
+        <div class="card-head"><div><h3>${esc(c.name || "")}</h3><div class="tiny muted">${esc(c.code || "")} ${c.tax_no ? "• " + esc(c.tax_no) : ""} ${c.phone ? "• " + esc(c.phone) : ""}</div>
+          <div class="tiny" style="margin-top:2px;font-weight:700">من ${fmtDate(from)} إلى ${fmtDate(to)}</div></div></div>
         <div class="kpis" style="grid-template-columns:1fr 1fr">
           ${kpi("رصيد افتتاحي", money(d.opening))}
+          ${kpi("حركة الفترة", money(periodNet))}
           ${kpi("الرصيد الحالي", money(d.closing), "", "accent")}
         </div>
         <div class="table-wrap"><table>
@@ -3019,11 +3145,12 @@ VIEWS.statement = async function (view, r) {
     $("#st-xlsx").onclick = () => exportXlsx(`كشف-${c.name || cid}-${to}.xlsx`, dataRows, "كشف حساب", [12, 14, 18, 14, 14, 14]);
     $("#st-print").onclick = () => printHtml(`<div class="doc">${companyHead()}
       <h3 style="margin-bottom:10px">كشف حساب — ${esc(c.name || "")}</h3>
-      <p class="small">من ${fmtDate(from)} إلى ${fmtDate(to)} • الرصيد الافتتاحي: ${money(d.opening)} ج.م</p>
+      <p class="small">من ${fmtDate(from)} إلى ${fmtDate(to)} • الرصيد الافتتاحي: ${money(d.opening)} ج.م • حركة الفترة: ${money(periodNet)} ج.م</p>
       <table><thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
       <tbody>${rows.map(x => `<tr><td>${fmtDate(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.ref)}</td>
         <td>${x.debit ? money(x.debit) : "—"}</td><td>${x.credit ? money(x.credit) : "—"}</td><td>${money(x.balance)}</td></tr>`).join("")}</tbody></table>
-      <p style="margin-top:12px"><strong>الرصيد المستحق: ${money(d.closing)} ج.م</strong></p></div>`);
+      <p style="margin-top:12px"><strong>إجمالي الفترة: ${money(periodNet)} ج.م</strong></p>
+      <p class="small" style="margin-top:4px">الرصيد المستحق حتى ${fmtDate(to)}: ${money(d.closing)} ج.م</p></div>`, `كشف حساب - ${c.name || cid} - ${to}`);
   }
   load();
 };
@@ -3509,12 +3636,49 @@ const IMPORT_FIELDS = {
   invoices: { "رقم الفاتورة": "invoice_no", "كود العميل": "customer_code", "العميل": "customer_name", "التاريخ": "date", "كود الصنف": "code", "الصنف": "description", "الوصف": "description", "الكمية": "qty", "السعر": "price", "خصم": "discount", "الضريبة": "tax_rate", "المدفوع": "paid", "الفرع": "branch", "ملاحظات": "notes" }
 };
 
+/* مطابقة تقرير ETA مع فواتير النظام: بالرقم الداخلي أو بالرقم الضريبي */
+function matchEtaMatrix(matrix) {
+  const byNo = {}, byTax = {};
+  state.invoices.forEach(i => {
+    if (i.invoice_no) byNo[String(i.invoice_no).trim().toUpperCase()] = i;
+    if (i.tax_invoice_no) byTax[String(i.tax_invoice_no).trim()] = i;
+  });
+  const rows = [], unmatched = [];
+  (matrix || []).forEach((r, idx) => {
+    const cells = (r || []).map(v => String(v == null ? "" : v).trim());
+    if (!cells.some(c => c)) return;
+    let hit = null, hitIdx = -1;
+    for (let k = 0; k < cells.length && !hit; k++) {
+      const c = cells[k]; if (!c) continue;
+      const up = c.toUpperCase();
+      if (byNo[up]) { hit = byNo[up]; hitIdx = k; continue; }
+      if (/^[0-9]{1,10}$/.test(c) && byTax[c]) { hit = byTax[c]; hitIdx = k; }
+    }
+    const preview = cells.filter(Boolean).slice(0, 5).join(" | ").slice(0, 90);
+    if (!hit) { unmatched.push({ row: idx + 1, preview: preview }); return; }
+    let tax = "";
+    for (let k = 0; k < cells.length && !tax; k++) {
+      if (k === hitIdx) continue;
+      const c = cells[k];
+      if (!c || /[-/:.]/.test(c)) continue;            // تواريخ وأرقام فيها رموز
+      if (!/^[0-9]{1,8}$/.test(c)) continue;
+      if (c === String(hit.invoice_no).replace(/\D/g, "")) continue;
+      tax = c;
+    }
+    if (!tax && hit.tax_invoice_no) tax = String(hit.tax_invoice_no);
+    if (!tax) { unmatched.push({ row: idx + 1, preview: preview }); return; }
+    rows.push({ invoice_no: hit.invoice_no, customer: customerById(hit.customer_id).name || "", tax_no: tax, _existing: !!hit.tax_invoice_no });
+  });
+  return { rows: rows, unmatched: unmatched };
+}
+
 function importSheet() {
   openSheet(`<div class="sheet-head"><h3>استيراد بيانات</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
     <div class="field"><label>نوع البيانات</label><select class="select" id="imp-type">
       <option value="legacy">ترحيل كامل — ملف النظام القديم (الشيت بكل صفحاته)</option>
       ${Object.keys(IMPORT_LABEL).map(k => `<option value="${k}">${IMPORT_LABEL[k]}</option>`).join("")}
       <option value="invoices">فواتير بالبنود (من نظامك القديم)</option>
+      <option value="eta">تقرير ETA — ترقيم الفواتير القديمة</option>
     </select></div>
     <div class="field" style="margin-top:10px"><label>ملف Excel (.xlsx) أو CSV أو JSON</label>
       <input class="input" type="file" id="imp-file" accept=".csv,.xlsx,.json,text/csv,application/json" style="padding:8px"></div>
@@ -3555,6 +3719,12 @@ function importSheet() {
   async function parseFile() {
     const type = $("#imp-type").value;
     const file = $("#imp-file").files[0];
+    if (type === "eta") {
+      if (!file) throw new Error("اختار ملف تقرير ETA (.xlsx أو .csv)");
+      const nm = (file.name || "").toLowerCase();
+      const matrix = nm.endsWith(".xlsx") ? await readXlsx(file) : parseCsv(await file.text());
+      return { type: type, rows: matrix };
+    }
     if (type === "legacy") {
       if (!file || !(file.name || "").toLowerCase().endsWith(".xlsx")) throw new Error("اختار ملف الشيت القديم (.xlsx)");
       const sheets = await readXlsxSheets(file);
@@ -3593,6 +3763,7 @@ function importSheet() {
         actionsCommit("legacy", new Set());
         return;
       }
+      if (r.type === "eta") { etaPreview(r.rows); return; }
       if (!parsed.length) throw new Error("مفيش صفوف صالحة في الملف");
       const v = validateImport(parsedType, parsed);
       const errRows = new Set(v.errors.map(e => e.row));
@@ -3609,6 +3780,40 @@ function importSheet() {
     }
   };
   $("#imp-check").onclick = checkHandler;
+
+  let etaRowsIn = [];
+  function etaPreview(matrix) {
+    const res = matchEtaMatrix(matrix);
+    etaRowsIn = res.rows;
+    const out = $("#imp-out");
+    out.innerHTML = `<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <span class="badge ok">${res.rows.length} صف اتطابق</span>
+        <span class="badge ${res.unmatched.length ? "bad" : "mute"}">${res.unmatched.length} صف مش متطابق</span>
+        <span class="badge info">${matrix.length} صف في الملف</span></div>
+      ${res.rows.length ? `<div class="table-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>الفاتورة</th><th>العميل</th><th>الرقم الضريبي</th></tr></thead><tbody>
+        ${res.rows.slice(0, 60).map(x => `<tr><td class="ltr">${esc(x.invoice_no)}</td><td>${esc(x.customer || "")}</td><td class="num">${esc(x.tax_no)}${x._existing ? ' <span class="tiny muted">(موجود)</span>' : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${res.unmatched.length ? `<h4 class="small">صفوف مش متطابقة — دي غالباً فواتير في ETA مش موجودة عندك</h4>
+        <div class="table-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>صف</th><th>أول قيم الصف</th></tr></thead><tbody>
+        ${res.unmatched.slice(0, 50).map(u => `<tr><td class="num">${u.row}</td><td class="tiny ltr">${esc(u.preview)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+    if (!res.rows.length) { actionsCheck(); return; }
+    $("#imp-actions").innerHTML = `<button class="btn btn-primary" id="imp-run" style="flex:1">حفظ الأرقام الضريبية</button>
+      <button class="btn" id="imp-back">تعديل</button>`;
+    $("#imp-back").onclick = () => actionsCheck();
+    $("#imp-run").onclick = async () => {
+      const b = $("#imp-run"); b.disabled = true; b.textContent = "جارٍ الحفظ…";
+      try {
+        const rr = await api("importEtaNumbers", { rows: etaRowsIn });
+        await refreshData();
+        const fresh = (rr.matched || []).filter(x => !x.existing).length;
+        out.insertAdjacentHTML("afterbegin", `<div class="card" style="margin-bottom:8px">
+          <span class="badge ok">اتحفظ ${fresh} رقم ضريبي</span>
+          ${(rr.conflicts || []).length ? `<span class="badge warn">${rr.conflicts.length} تعارض (رقم مختلف لنفس الفاتورة)</span>` : ""}
+          ${(rr.unmatched || []).length ? `<span class="badge bad">${rr.unmatched.length} صف مش متطابق</span>` : ""}
+          <p class="tiny muted" style="margin:6px 0 0">لو فيه تعارض، النظام ساب الرقم القديم زي ما هو — راجعه من شاشة الفاتورة.</p></div>`);
+        b.textContent = "تم"; b.disabled = true;
+      } catch (e) { toast(e.message || "تعذر الحفظ", "err"); b.disabled = false; b.textContent = "حفظ الأرقام الضريبية"; }
+    };
+  }
 
   function showLegacyReport(rep) {
     const names = (Mig.ORDER || Object.keys(rep.sheets));
@@ -3686,12 +3891,15 @@ VIEWS.settings = async function (view) {
         <div class="field"><label>الهاتف</label><input class="input ltr" id="s-phone" value="${esc(s.phone)}"></div>
         <div class="field" style="grid-column:1/-1"><label>العنوان</label><input class="input" id="s-addr" value="${esc(s.address)}"></div>
         <div class="field"><label>بادئة الفاتورة</label><input class="input ltr" id="s-prefix" value="${esc(s.invoice_prefix)}"></div>
+        <div class="field"><label>آخر رقم فاتورة ضريبية</label><input class="input ltr num" id="s-taxlast" value="${esc(s.tax_serial_last || "")}" placeholder="0">
+          <span class="tiny muted">منه يبدأ ترقيم الفواتير الجديدة في ETA</span></div>
         <div class="field"><label>ضريبة افتراضية %</label><input class="input num" type="number" id="s-vat" value="${num(s.default_vat)}"></div>
         <div class="field" style="grid-column:1/-1"><label>ملاحظات أسفل الفاتورة</label><input class="input" id="s-footer" value="${esc(s.footer_note || "")}"></div>
         <div class="field" style="grid-column:1/-1"><label>شروط الدفع</label><input class="input" id="s-terms" value="${esc(s.terms || "")}"></div>
       </div>
       <button class="btn btn-primary btn-block" id="s-save" style="margin-top:12px">حفظ الإعدادات</button>
-      <p class="tiny muted" style="margin-top:6px">رقم الفاتورة التالي: <span class="num">${esc(s.next_serial || "1")}</span> — السيرفر هو اللي بيحدده، مش العميل.</p>
+      <p class="tiny muted" style="margin-top:6px">رقم الفاتورة التالي: <span class="num">${esc(s.next_serial || "1")}</span> — السيرفر هو اللي بيحدده، مش العميل.<br>
+        آخر رقم ضريبي مستخدم: <span class="num ltr">${esc(s.tax_serial_last || "—")}</span> — بيتحدث لوحده عند التصدير.</p>
     </div>
 
     <div class="card">
@@ -3764,7 +3972,8 @@ VIEWS.settings = async function (view) {
     const patch = {
       company_name: $("#s-name").value.trim(), company_name_en: $("#s-nameen").value.trim(), tax_no: $("#s-tax").value.trim(),
       phone: $("#s-phone").value.trim(), address: $("#s-addr").value.trim(), invoice_prefix: $("#s-prefix").value.trim(),
-      default_vat: $("#s-vat").value, footer_note: $("#s-footer").value.trim(), terms: $("#s-terms").value.trim()
+      default_vat: $("#s-vat").value, footer_note: $("#s-footer").value.trim(), terms: $("#s-terms").value.trim(),
+      tax_serial_last: $("#s-taxlast").value.trim()
     };
     state.settings = Object.assign({}, state.settings, patch);
     try { if (state.online) await api("saveSettings", { settings: patch }); await saveCache(); toast("تم الحفظ", "ok"); render(); }
@@ -3804,4 +4013,3 @@ if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
 </script>
 </body>
 </html>
-Displaying index (2).html.
