@@ -1600,7 +1600,7 @@ const Mock = {
         const ids = (p.ids || []).map(String);
         if (!ids.length) err("مفيش فواتير محددة");
         let counter = Math.max(0, Math.floor(num(p.last_no)));
-        db.invoices.forEach(i => { const n = Number(String(i.tax_invoice_no || "").replace(/\D/g, "")) || 0; if (n > counter) counter = n; });
+        db.invoices.forEach(i => { const n = Number(etaDigits(i.tax_invoice_no)) || 0; if (n > counter) counter = n; });
         const assigned = [], skipped = [];
         const picked = ids.map(id => db.invoices.find(i => String(i.id) === id)).filter(Boolean)
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : num(a.serial) - num(b.serial)));
@@ -1638,27 +1638,33 @@ const Mock = {
         }
         const pairs = p.pairs || [];
         if (!pairs.length) err("مفيش صفوف محددة للحفظ");
-        const seen = {}, applied = [], unchanged = [], skipped = [];
+        const seen = {}, applied = [], unchanged = [], skipped = [], textFixed = [];
         const buyerWant = {}, buyerFilled = [], buyerConflict = [];
+        const nameWant = {};
         const noteBuyer = (inv, pr) => {
-          const bt = String(pr && pr.buyer_tax != null ? pr.buyer_tax : "").replace(/\D/g, "");
-          if (bt.length < 9) return;
           const cid = String(inv.customer_id || "").trim();
-          if (cid && !buyerWant[cid]) buyerWant[cid] = bt;
+          if (!cid) return;
+          const bt = String(pr && pr.buyer_tax != null ? pr.buyer_tax : "").replace(/\D/g, "");
+          if (bt.length >= 9 && !buyerWant[cid]) buyerWant[cid] = bt;
+          const bn = String(pr && pr.buyer != null ? pr.buyer : "").trim();
+          if (bn && !nameWant[cid]) nameWant[cid] = bn;
         };
         pairs.forEach(pr => {
           const tax = String(pr.tax_no == null ? "" : pr.tax_no).trim();
           const inv = pr.id ? this.inv(pr.id) : null;
           if (!tax || !inv) return;
-          if (!/^[0-9]{1,12}$/.test(tax)) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "الرقم الضريبي لازم أرقام فقط" }); return; }
-          if (seen[tax]) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "الرقم " + tax + " مكرر في نفس الحفظ" }); return; }
-          seen[tax] = 1;
-          const owner = db.invoices.find(x => String(x.tax_invoice_no || "").trim() === tax && x.id !== inv.id);
-          if (owner) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "الرقم " + tax + " متسجل بالفعل على فاتورة تانية" }); return; }
+          const taxDig = etaDigits(tax);
+          if (!taxDig || tax.length > 40 || /[\r\n]/.test(tax)) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "لازم يبدأ بأرقام (زي 405 أو \"405 - PO-0483948\")" }); return; }
+          if (seen[taxDig]) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "الرقم " + taxDig + " مكرر في نفس الحفظ" }); return; }
+          seen[taxDig] = 1;
+          const owner = db.invoices.find(x => etaDigits(x.tax_invoice_no) === taxDig && x.id !== inv.id);
+          if (owner) { skipped.push({ id: pr.id, invoice_no: inv.invoice_no, tax_no: tax, reason: "الرقم " + taxDig + " متسجل بالفعل على فاتورة تانية" }); return; }
           const cur = String(inv.tax_invoice_no || "").trim();
-          if (cur === tax) {
+          if (cur && etaDigits(cur) === taxDig) {
+            if (cur !== tax) { inv.tax_invoice_no = tax; textFixed.push({ id: inv.id, invoice_no: inv.invoice_no, from: cur, to: tax }); }
             if (!inv.tax_uuid && pr.uuid) inv.tax_uuid = String(pr.uuid).trim();
             noteBuyer(inv, pr);
+            if (pr.status) inv.tax_status = String(pr.status);
             unchanged.push({ id: inv.id, invoice_no: inv.invoice_no, tax_no: tax });
             return;
           }
@@ -1667,6 +1673,7 @@ const Mock = {
           inv.tax_assigned_at = new Date().toISOString();
           inv.tax_uuid = String(pr.uuid || "").trim();
           noteBuyer(inv, pr);
+          if (pr.status) inv.tax_status = String(pr.status);
           applied.push({ id: inv.id, invoice_no: inv.invoice_no, tax_no: tax, previous: cur });
         });
         Object.keys(buyerWant).forEach(cid => {
@@ -1676,10 +1683,19 @@ const Mock = {
           if (!have) { c.tax_no = buyerWant[cid]; buyerFilled.push({ id: cid, name: c.name || "", tax_no: buyerWant[cid] }); }
           else if (have.replace(/\D/g, "") !== buyerWant[cid]) buyerConflict.push({ id: cid, name: c.name || "", have: have, eta: buyerWant[cid] });
         });
+        Object.keys(nameWant).forEach(cid => {
+          const c = (db.customers || []).find(x => String(x.id) === String(cid));
+          if (!c) return;
+          if (!String(c.platform_name || "").trim()) c.platform_name = nameWant[cid];
+        });
+        if (p.leftover) db.leftover = p.leftover;
         const maxTax = applied.reduce((s, a) => Math.max(s, Number(a.tax_no) || 0), 0);
         if (maxTax > num(db.settings.tax_serial_last)) db.settings.tax_serial_last = String(maxTax);
         this.save();
-        return ok({ applied, unchanged, skipped, columns: { ok: true, missing: [], message: "" }, buyer_filled: buyerFilled, buyer_conflict: buyerConflict });
+        return ok({ applied, unchanged, text_fixed: textFixed, skipped, columns: { ok: true, missing: [], message: "" }, buyer_filled: buyerFilled, buyer_conflict: buyerConflict });
+      }
+      case "etaLeftover": {
+        return ok({ rows: db.leftover || [] });
       }
       case "importEtaNumbers": {
         const byNo = {}, byTax = {};
@@ -2086,14 +2102,13 @@ function zipStore(files) {
 }
 function xmlEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ""); }
 function colName(n) { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
-function xlsxBlob(rows, sheetName = "Sheet1", opts = {}) {
-  const widths = opts.widths || [];
+function xlsxSheetXml(rows, widths) {
   let sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><outlinePr/></sheetPr>`;
-  if (widths.length) sheet += `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`;
+  if (widths && widths.length) sheet += `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`;
   sheet += `<sheetData>`;
-  rows.forEach((row, ri) => {
+  (rows || []).forEach((row, ri) => {
     sheet += `<row r="${ri + 1}">`;
-    row.forEach((cell, ci) => {
+    (row || []).forEach((cell, ci) => {
       const ref = colName(ci + 1) + (ri + 1);
       const style = ri === 0 ? ' s="1"' : "";
       if (cell == null || cell === "") { return; }
@@ -2102,25 +2117,32 @@ function xlsxBlob(rows, sheetName = "Sheet1", opts = {}) {
     });
     sheet += `</row>`;
   });
-  sheet += `</sheetData></worksheet>`;
+  return sheet + `</sheetData></worksheet>`;
+}
+/* ورقة واحدة أو أكتر في نفس الملف — الورقة الأولى هي اللي بتترفع للمنصة */
+function xlsxBlob(rows, sheetName = "Sheet1", opts = {}) {
+  const books = [{ name: sheetName, rows: rows, widths: opts.widths || [] }].concat(opts.extraSheets || []);
+  const n = books.length;
+  const overrides = books.map((b, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("");
+  const sheetTags = books.map((b, i) => `<sheet name="${xmlEsc(String(b.name || ("Sheet" + (i + 1))).replace(/[\[\]:*?\/\\]/g, " ")).slice(0, 31)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("");
+  const sheetRels = books.map((b, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("");
   const files = [
-    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
-    { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xmlEsc(sheetName).slice(0, 31)}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
-    { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
-    { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>` },
-    { name: "xl/worksheets/sheet1.xml", data: sheet }
-  ];
+    { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetTags}</sheets></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetRels}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>` }
+  ].concat(books.map((b, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xlsxSheetXml(b.rows, b.widths) })));
   return zipStore(files);
 }
-function exportXlsx(name, rows, sheetName, widths) {
+function exportXlsx(name, rows, sheetName, widths, extraSheets) {
   const n = rows && rows.length ? rows[0].length : 0;
   const fixed = (rows || []).map(r => {
     const a = (r || []).slice(0, n);
     while (a.length < n) a.push("");
     return a;
   });
-  download(name, xlsxBlob(fixed, sheetName, { widths }), "");
+  download(name, xlsxBlob(fixed, sheetName, { widths, extraSheets }), "");
 }
 
 /* ---------- الطباعة ---------- */
@@ -2525,16 +2547,29 @@ VIEWS.invoices = async function (view) {
       ${need.length ? `<div class="table-wrap" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
         ${need.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="ltr">${esc(i.invoice_no)}</td><td>${fmtDate(i.date)}</td><td>${esc(customerById(i.customer_id).name || "")}</td><td class="num">${last === "" ? "?" : num(last) + k + 1}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="small muted">كل الفواتير المحددة عندها رقم ضريبي بالفعل — التصدير هيستخدمه.</p>`}
-      <div class="row sheet-foot">
-        <button class="btn btn-primary" id="eta-go" style="flex:1">${icon("download")} ${need.length ? "ترقيم وتصدير" : "تصدير"}</button>
-        <button class="btn" data-close>إلغاء</button>
+      <p class="tiny muted" style="margin-top:10px">الملف اللي بيتصدّر فيه ورقتين: «MiniERP» — دي اللي بترفعها للمنصة زي ما هي — و«أرقام ETA» فيها رقم كل فاتورة والكود الإلكتروني واللينك.</p>
+      <button class="btn" id="eta-tpl" style="padding:6px 12px;font-size:12.5px;margin-bottom:6px">${icon("download")} تحميل نموذج فاضي للكتابة بالإيد</button>
+      <div class="row sheet-foot" style="flex-wrap:wrap;gap:8px">
+        <button class="btn btn-primary" id="eta-go" style="flex:1 1 45%;min-width:140px">${icon("download")} ${need.length ? "ترقيم وتصدير" : "تصدير"} (المنصة + الأرقام)</button>
+        <button class="btn" id="eta-go-portal" style="flex:1 1 45%;min-width:120px">${icon("download")} ملف المنصة بس</button>
+        <button class="btn" id="eta-go-match" style="flex:1 1 100%;min-width:160px">${icon("download")} ملف المطابقة (الأرقام والحالة)</button>
+        <button class="btn" data-close style="flex:0 0 auto;margin-inline-start:auto">إلغاء</button>
       </div>`);
-    $("#eta-go").onclick = async () => {
+    $("#eta-tpl").onclick = () => { downloadEtaTemplate(); toast("نموذج ETA الفاضي اتحمّل — العناوين جاهزة", "ok"); };
+    $("#eta-go-match").onclick = async () => {
+      const b = $("#eta-go-match"); const lb = b.textContent;
+      b.disabled = true; b.textContent = "جارٍ التصدير…";
+      try { await exportMatch(); closeOverlay(); toast("تم تصدير ملف المطابقة", "ok"); }
+      catch (e) { toast(e.message || "تعذر التصدير", "err"); b.disabled = false; b.textContent = lb; }
+    };
+    const runEtaExport = async portalOnly => {
       const raw = $("#eta-last").value.trim();
       if (need.length && raw === "") return toast("اكتب آخر رقم فاتورة ضريبية عندك (0 لو لسه مفيش)", "err");
       const lastNo = raw === "" ? 0 : Math.floor(num(raw));
       if (lastNo < 0) return toast("الرقم غير صحيح", "err");
-      const btn = $("#eta-go"); btn.disabled = true; btn.textContent = "جارٍ التنفيذ…";
+      const btn = portalOnly ? $("#eta-go-portal") : $("#eta-go");
+      const label = btn.textContent;
+      btn.disabled = true; btn.textContent = "جارٍ التنفيذ…";
       try {
         let got = 0;
         if (need.length) {
@@ -2543,27 +2578,121 @@ VIEWS.invoices = async function (view) {
           await refreshData();
         }
         const r = await api("etaRows", { ids });
-        if (!r.rows.length) { toast("لا توجد بنود للتصدير", "err"); btn.disabled = false; btn.textContent = "تصدير"; return; }
-        exportEta(r.rows);
+        if (!r.rows.length) { toast("لا توجد بنود للتصدير", "err"); btn.disabled = false; btn.textContent = label; return; }
+        if (portalOnly) exportEtaPortal(r.rows); else exportEta(r.rows);
         closeOverlay();
-        toast(got ? `تم ترقيم ${got} فاتورة وتصدير ملف ETA` : "تم تصدير ملف ETA", "ok");
+        toast(got ? `تم ترقيم ${got} فاتورة وتصدير ملف ETA` : (portalOnly ? "تم تصدير ملف المنصة (ورقة واحدة)" : "تم تصدير ملف ETA"), "ok");
         render();
-      } catch (e) { toast(e.message || "تعذر التصدير", "err"); btn.disabled = false; btn.textContent = "تصدير"; }
+      } catch (e) { toast(e.message || "تعذر التصدير", "err"); btn.disabled = false; btn.textContent = label; }
     };
+    $("#eta-go").onclick = () => runEtaExport(false);
+    $("#eta-go-portal").onclick = () => runEtaExport(true);
   }
   renderList(); updateSelBar();
 };
 
 const ETA_HEAD = ["رقم الفاتورة", "نوع المستند", "نوع المستلم", "الرقم الضريبي للمستلم", "اسم المستلم", "كود الصنف", "وصف السلعة", "كود الوحدة", "السعر", "الكمية", "العملة", "سعر الصرف", "نوع الضريبة", "نسبة الضريبة", "الخصم/التحصيل من المنبع", "المحافظة"];
+const ETA_WIDTHS = [24, 14, 12, 20, 26, 14, 30, 10, 10, 10, 8, 10, 10, 10, 18, 14];
+const ETA_CODES_SHEET = "أرقام ETA";
+/* أمر الشراء: من خانة الـ PO في الفاتورة زي ما هي، ولو الخانة فاضية من النص المحفوظ نفسه */
+function etaPoFor_(raw, poField) {
+  const field = String(poField == null ? "" : poField).trim();
+  if (field) return field;
+  const m = /PO-?\s*(\d+)/i.exec(String(raw == null ? "" : raw));
+  return m ? "PO-" + m[1] : "";
+}
+/* رقم الفاتورة في كل التصديرات:
+   الرقم الضريبي زي ما هو بالظبط («348»، «404 - PO-0483923»، «421- PO-0549116»، والرقم الجديد اللي التطبيق بيديه).
+   ولو للفاتورة أمر شراء والرقم مش شايله أصلاً، بنزوّد « - » وأمر الشراء في الآخر. مفيش أي تغيير تاني في النص. */
+function etaNumberCell_(taxText, poField) {
+  const tax = String(taxText == null ? "" : taxText).trim();
+  if (!tax) return "";
+  const po = etaPoFor_(tax, poField);
+  if (!po) return tax;
+  /* أمر شراء أرقام بس (زي 17466.0) ده إجمالي الفاتورة اللي اتكتب غلط في الخانة — مش أمر شراء */
+  if (/^[0-9.,\s]+$/.test(po)) return tax;
+  const norm = v => String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (norm(tax).indexOf(norm(po)) >= 0) return tax;  /* الرقم شايل أمر الشراء أصلاً — مفيش تكرار */
+  return tax + " - " + po;
+}
+function etaInvoiceCell_(r) {
+  return etaNumberCell_(String((r && r.invoice_no) == null ? "" : r.invoice_no), r && r.po_no);
+}
+/* صفوف ورقة المنصة: «رقم الفاتورة» = أرقام الرقم الضريبي + مسافة + أمر الشراء لو موجود */
+function etaSheetRows(rows) {
+  return (rows || []).map(r => [etaInvoiceCell_(r), r.doc_type, r.receiver_type, r.receiver_tax, r.receiver_name, r.code, r.description, r.unit, num(r.price), num(r.qty), r.currency, num(r.rate), r.tax_type, num(r.tax_rate), r.withholding || "", r.governorate]);
+}
+/* الملف الكامل: ورقة المنصة + ورقة الأرقام */
 function exportEta(rows) {
-  const poBy = {};
-  (state.invoices || []).forEach(i => { if (i && i.invoice_no) poBy[String(i.invoice_no)] = i.po_no || ""; });
-  const numWithPo = r => {
-    const po = String(r.po_no || poBy[String(r.invoice_no)] || "").trim();
-    return po ? `${r.invoice_no} - ${po}` : r.invoice_no;
-  };
-  const data = [ETA_HEAD].concat(rows.map(r => [numWithPo(r), r.doc_type, r.receiver_type, r.receiver_tax, r.receiver_name, r.code, r.description, r.unit, num(r.price), num(r.qty), r.currency, num(r.rate), r.tax_type, num(r.tax_rate), r.withholding || "", r.governorate]));
-  exportXlsx(`ETA-${todayISO()}.xlsx`, data, "MiniERP", [24, 14, 12, 20, 26, 14, 30, 10, 10, 10, 8, 10, 10, 10, 18, 14]);
+  const invByNo = {};
+  (state.invoices || []).forEach(i => { if (i && i.invoice_no) invByNo[String(i.invoice_no)] = i; });
+  const data = [ETA_HEAD].concat(etaSheetRows(rows));
+  /* ورقة تانية في نفس الملف: رقم كل فاتورة والكود الإلكتروني واللينك وأمر الشراء. الورقة الأولى "MiniERP" زي ما هي بالظبط. */
+  const seen = {};
+  const codes = [["رقم الفاتورة", "رقم الفاتورة الضريبية زي ما هو", "الرقم لوحده (أرقام)", "الرقم الإلكتروني (ETA)", "لينك المنصة", "أمر الشراء (PO)", "العميل"]];
+  rows.forEach(r => {
+    const key = String(r.internal_no || "").trim();
+    if (!key || seen[key]) return;
+    seen[key] = 1;
+    const inv = invByNo[key] || {};
+    const taxText = String(inv.tax_invoice_no || "").trim();
+    codes.push([
+      key,
+      taxText,
+      etaDigits(taxText),
+      String(inv.tax_uuid || "").trim(),
+      etaUrl(inv),
+      String(inv.po_no || r.po_no || "").trim(),
+      String(r.receiver_name || "")
+    ]);
+  });
+  exportXlsx(`ETA-${todayISO()}.xlsx`, data, "MiniERP", ETA_WIDTHS, [{ name: ETA_CODES_SHEET, rows: codes, widths: [24, 30, 16, 34, 62, 18, 26] }]);
+}
+/* ملف المنصة بس: ورقة واحدة، 16 عمود، مفيش أي حاجة زيادة — ده اللي بيترفع */
+function exportEtaPortal(rows) {
+  exportXlsx(`ETA-Portal-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "MiniERP", ETA_WIDTHS);
+}
+/* ---------- ملف المطابقة: نفس شكل ملف المطابقة اللي بيتعمل بالإيد ---------- */
+const MATCH_HEAD = ["كود الفاتورة", "التاريخ", "العميل", "الإجمالي", "رقم الفاتورة الضريبية", "الرقم الإلكتروني", "اسم المشتري في المنصة", "الحالة"];
+const MATCH_LEFTOVER = "مش لاقيها في التطبيق";
+/* الحالة: الرقم المخزّن على الفاتورة من الاستيراد، ولو مفيش (فواتير قديمة) بنستنتجها */
+function matchLabel_(inv, counts) {
+  const st = String((inv && inv.tax_status) || "").trim();
+  if (st) return st;
+  if (!String((inv && inv.tax_invoice_no) || "").trim()) return "مفيش لها فاتورة في المنصة";
+  if (String(inv.po_no || "").trim()) return "مؤكدة (PO)";
+  if (counts[num(inv.total).toFixed(2)] === 1) return "مؤكدة (المبلغ فريد)";
+  return "مطابقة بالمبلغ والترتيب";
+}
+async function exportMatch() {
+  const invs = (state.invoices || []).filter(i => String(i.doc_type || "invoice") !== "credit_note" && String(i.status || "") !== "void");
+  const counts = {};
+  invs.forEach(i => { const k = num(i.total).toFixed(2); counts[k] = (counts[k] || 0) + 1; });
+  const custBy = {};
+  (state.customers || []).forEach(c => { custBy[String(c.id)] = c; });
+  const rows = invs.slice().sort((a, b) => String(a.invoice_no || "").localeCompare(String(b.invoice_no || ""), "en", { numeric: true }));
+  const data = [MATCH_HEAD];
+  rows.forEach(i => {
+    const c = custBy[String(i.customer_id)] || {};
+    data.push([
+      String(i.invoice_no || ""), String(i.date || ""), String(i.customer || c.name || ""), num(i.total),
+      etaNumberCell_(i.tax_invoice_no, i.po_no),
+      String(i.tax_uuid == null ? "" : i.tax_uuid).trim(),
+      /* اسم المشتري في المنصة بيتكتب للفواتير اللي ليها رقم ضريبي بس — غير كده مفيش بيانات منصة */
+      String(i.tax_invoice_no || "").trim() ? String(c.platform_name == null ? "" : c.platform_name).trim() : "",
+      matchLabel_(i, counts)
+    ]);
+  });
+  let left = [];
+  try { const r = await api("etaLeftover", {}); left = (r && r.rows) || []; } catch (e) { left = []; }
+  const lrows = [["الرقم في المنصة", "الإجمالي", "اسم المشتري", "الرقم الإلكتروني"]];
+  left.forEach(x => lrows.push([String(x.serial == null ? "" : x.serial), num(x.total), String(x.buyer || ""), String(x.uuid || "")]));
+  exportXlsx(`Matching-${todayISO()}.xlsx`, data, "المطابقة", [14, 12, 20, 12, 24, 30, 46, 24], [{ name: MATCH_LEFTOVER, rows: lrows, widths: [20, 12, 46, 30] }]);
+}
+
+/* نموذج فاضي بنفس عناوين ملف المنصة بالظبط، للكتابة بالإيد */
+function downloadEtaTemplate() {
+  exportXlsx(`نموذج-ETA-فاضي.xlsx`, [ETA_HEAD.slice()], "MiniERP", ETA_WIDTHS);
 }
 
 /* ---------- محرر الفاتورة ---------- */
@@ -4077,6 +4206,11 @@ function etaNormPo(v) { return String(v == null ? "" : v).toUpperCase().replace(
  * invoices: [{ id, invoice_no, serial, total, date, po_no, tax_invoice_no, doc_type, status }]
  * بيرجع { rows, unassigned, counts } — كل صف فيه نتيجة: matched / already / ambiguous / conflict / unmatched / cancelled / reversal
  */
+/** أرقام أول النص بس: "405 - PO-0483948" → "405" */
+function etaDigits(v) {
+  const m = String(v == null ? "" : v).trim().match(/^\(?\s*(\d{1,12})/);
+  return m ? m[1] : "";
+}
 function etaMatchRows(rows, invoices) {
   var TOL = 0.05;
   var r2 = function (n) { return Math.round((Number(n) || 0) * 100) / 100; };
@@ -4099,6 +4233,7 @@ function etaMatchRows(rows, invoices) {
       id: String(i.id), invoice_no: String(i.invoice_no || i.id), serial: Number(i.serial) || 0,
       total: r2(i.total), date: String(i.date || ""), po: String(i.po_no || ""),
       tax: String(i.tax_invoice_no == null ? "" : i.tax_invoice_no).trim(),
+      tax_digits: etaDigits(i.tax_invoice_no),
       tax_uuid: String(i.tax_uuid == null ? "" : i.tax_uuid).trim(),
       doc_type: String(i.doc_type || "invoice")
     };
@@ -4149,7 +4284,7 @@ function etaMatchRows(rows, invoices) {
     var row = {
       eta_raw: e.raw, eta_serial: e.serial, eta_total: e.total, eta_uuid: e.uuid, buyer: e.buyer, buyer_tax: e.buyer_tax,
       cancelled: !!e.cancelled, reversal: !!e.reversal, po: e.po || "",
-      invoice_id: "", invoice_no: "", date: "", app_total: 0, tax_existing: "", tax_uuid_existing: "", uuid_missing: false,
+      invoice_id: "", invoice_no: "", date: "", app_total: 0, tax_existing: "", tax_uuid_existing: "", uuid_missing: false, text_upgrade: false,
       tax_no: "", result: "unmatched", how: "", note: "", alternatives: []
     };
     var fill = function (a) {
@@ -4185,7 +4320,7 @@ function etaMatchRows(rows, invoices) {
           row.note = e.cancelled ? "مفيش فاتورة بالمبلغ ده في النظام" : "مفيش فاتورة في النظام بالمبلغ ده — اختار الفاتورة من القائمة لو موجودة";
         }
       }
-      row.tax_no = (row.result === "ambiguous" || row.result === "unmatched") && !e.cancelled ? String(e.serial) : "";
+      row.tax_no = (row.result === "ambiguous" || row.result === "unmatched") && !e.cancelled ? String(e.raw || "").trim() : "";
       if (e.cancelled) row.note = "الفاتورة ملغاة في تقرير ETA — " + row.note;
       return row;
     }
@@ -4197,9 +4332,13 @@ function etaMatchRows(rows, invoices) {
       row.note = "الفاتورة ملغاة في تقرير ETA — متحطش رقمها على فاتورة سليمة";
       return row;
     }
-    if (a.tax && a.tax === String(e.serial)) {
-      row.result = "already"; row.tax_no = a.tax;
-      if (!a.tax_uuid && e.uuid) {
+    const eText = String(e.raw || "").trim();
+    if (a.tax && a.tax_digits === String(e.serial)) {
+      row.result = "already"; row.tax_no = eText;
+      if (a.tax !== eText) {
+        row.text_upgrade = true;
+        row.note = "الرقم محفوظ — النص هيتكتب زي التقرير: " + eText;
+      } else if (!a.tax_uuid && e.uuid) {
         row.uuid_missing = true;
         row.note = "الرقم محفوظ — لينك المنصة هيتضاف";
       } else {
@@ -4207,8 +4346,8 @@ function etaMatchRows(rows, invoices) {
       }
       return row;
     }
-    if (a.tax && a.tax !== String(e.serial)) {
-      row.result = "conflict"; row.tax_no = String(e.serial);
+    if (a.tax && a.tax_digits !== String(e.serial)) {
+      row.result = "conflict"; row.tax_no = eText;
       row.note = "في النظام رقم " + a.tax + " — مختلف عن " + e.serial;
       return row;
     }
@@ -4216,7 +4355,7 @@ function etaMatchRows(rows, invoices) {
     A.forEach(function (x, aidx) {
       if (!usedA[aidx] && x.id !== a.id && Math.abs(x.total - a.total) <= TOL) dups.push(x);
     });
-    row.tax_no = String(e.serial);
+    row.tax_no = eText;
     if (dups.length) {
       row.result = "ambiguous";
       row.note = "فيه فاتورة تانية بنفس المبلغ — راجع الترتيب";
@@ -4542,7 +4681,7 @@ function etaRowsFromMatrix(matrix, override) {
 }
 
 function etaTaxSheet() {
-  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-e</span><button class="icon-btn" data-close>${icon("x")}</button></div>
+  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-i</span><button class="icon-btn" data-close>${icon("x")}</button></div>
     <div id="etx-body">
       <p class="small muted">ارفع كشف الفواتير من بوابة الضرائب (Excel). النظام هيطابق كل سطر مع الفاتورة اللي بنفس المبلغ والترتيب، ويعرضلك المطابقة قبل أي حفظ.</p>
       <div class="field" style="margin-top:10px"><label>ملف تقرير ETA (.xlsx أو .csv)</label>
@@ -4580,11 +4719,12 @@ function etaTaxSheet() {
     const label = (ETX_GROUPS.filter(g => g[0] === row.result)[0] || [, row.result, "", row.result])[3];
     const showRaw = row.eta_raw && row.eta_raw !== String(row.tax_no || "");
     const plain = row.result === "matched" || row.result === "already";
-    const sub = plain ? ((row.date ? fmtDate(row.date) : "") + (row.uuid_missing ? " • لينك المنصة هيتضاف" : "")) : ((row.date ? fmtDate(row.date) + " • " : "") + (row.note || ""));
+    const sub = plain ? ((row.date ? fmtDate(row.date) : "") + (row.text_upgrade ? " • النص هيتكتب زي التقرير" : "") + (row.uuid_missing ? " • لينك المنصة هيتضاف" : "")) : ((row.date ? fmtDate(row.date) + " • " : "") + (row.note || ""));
     return `<tr data-i="${i}" data-res="${esc(row.result)}">
       <td style="vertical-align:top">
-        <input class="input ltr" data-tax inputmode="numeric" value="${esc(row.tax_no || "")}" placeholder="—" style="width:74px;padding:6px;text-align:center" ${row.reversal ? "disabled" : ""}>
+        <input class="input ltr" data-tax value="${esc(row.tax_no || "")}" placeholder="—" style="width:100%;padding:6px;text-align:center;font-size:11.5px" ${row.reversal ? "disabled" : ""}>
         ${showRaw ? `<div class="tiny muted ltr" style="margin-top:3px;direction:ltr">${esc(row.eta_raw)}</div>` : ""}
+        ${row.result === "already" && row.tax_existing && row.tax_existing !== row.tax_no ? `<div class="tiny muted ltr" style="margin-top:3px;direction:ltr">محفوظ: ${esc(row.tax_existing)}</div>` : ""}
       </td>
       <td style="vertical-align:top">
         <select class="select ltr" data-inv dir="ltr" style="width:100%;max-width:100%;min-width:0;padding:6px;font-size:12px" ${row.reversal ? "disabled" : ""}>${rowOptions(row)}</select>
@@ -4595,6 +4735,28 @@ function etaTaxSheet() {
     </tr>`;
   }
 
+  function matchLabelOf(row) {
+    const inv = (state.invoices || []).filter(i => String(i.id) === String(row.invoice_id))[0];
+    if (!inv) return "";
+    if (row.how === "po") return "مؤكدة (PO)";
+    const k = num(inv.total).toFixed(2);
+    let n = 0;
+    (state.invoices || []).forEach(i => {
+      if (String(i.doc_type || "invoice") === "credit_note" || String(i.status || "") === "void") return;
+      if (num(i.total).toFixed(2) === k) n++;
+    });
+    return n === 1 ? "مؤكدة (المبلغ فريد)" : "مطابقة بالمبلغ والترتيب";
+  }
+  /* سطور التقرير اللي مش هتتسجل على أي فاتورة: مفيش فاتورة، أو سطر عكس، أو ملغاة، أو "مبلغ قريب" ماتأكدش */
+  function collectLeftover(pairs) {
+    const saved = {};
+    (pairs || []).forEach(pr => { saved[String(pr.id)] = 1; });
+    return etxRows.filter(r => {
+      if (r.result === "unmatched" || r.result === "reversal" || r.result === "cancelled" || r.cancelled) return true;
+      if (r.result === "ambiguous") return !r.invoice_id || !saved[String(r.invoice_id)];
+      return false;
+    }).map(r => ({ serial: r.eta_serial, total: r.eta_total, buyer: r.buyer || "", uuid: r.eta_uuid || "" }));
+  }
   function collectPairs() {
     const pairs = [];
     $$("#etx-out tr[data-i]").forEach(tr => {
@@ -4603,15 +4765,12 @@ function etaTaxSheet() {
       const taxEl = tr.querySelector("[data-tax]");
       const invEl = tr.querySelector("[data-inv]");
       if (!taxEl || !invEl) return;
-      const tax = String(taxEl.value || "").replace(/[^\d]/g, "");
+      const tax = String(taxEl.value || "").trim();
       const invId = invEl.value;
       if (!tax || !invId || invId === "__more") return;
       const ow = tr.querySelector("[data-ow]");
       if ((row.result === "conflict" || row.near) && !(ow && ow.checked)) return;
-      if (row.result === "already" && tax === String(row.tax_existing || "")) {
-        if (!(row.uuid_missing && row.eta_uuid)) return;
-      }
-      pairs.push({ id: invId, tax_no: tax, uuid: row.eta_uuid || "", buyer_tax: row.buyer_tax || "", overwrite: !!(ow && ow.checked) });
+      pairs.push({ id: invId, tax_no: tax, uuid: row.eta_uuid || "", buyer_tax: row.buyer_tax || "", buyer: row.buyer || "", status: matchLabelOf(row), overwrite: !!(ow && ow.checked) });
     });
     return pairs;
   }
@@ -4650,7 +4809,7 @@ function etaTaxSheet() {
       html += `<div class="card tight" style="margin-bottom:10px">
         <div class="card-head"><h3 class="small">${esc(g[1])}</h3><span class="badge ${g[2]}">${list.length}</span></div>
         <div class="table-wrap"><table style="min-width:0;table-layout:fixed;width:100%">
-          <colgroup><col style="width:66px"><col><col style="width:78px"></colgroup>
+          <colgroup><col style="width:118px"><col><col style="width:78px"></colgroup>
           <thead><tr><th style="white-space:normal">الرقم الضريبي</th><th style="white-space:normal">الفاتورة في النظام</th><th style="white-space:normal">النتيجة</th></tr></thead>
           <tbody>${list.map(x => rowHtml(x[0], x[1])).join("")}</tbody></table></div></div>`;
     });
@@ -4731,7 +4890,7 @@ function etaTaxSheet() {
     const btn = $("#etx-save");
     btn.disabled = true; btn.textContent = "جارٍ الحفظ…";
     try {
-      const r = await api("etaTaxMatch", { pairs });
+      const r = await api("etaTaxMatch", { pairs, leftover: collectLeftover(pairs) });
       await refreshData();
       const applied = (r.applied || []).length;
       const skipped = r.skipped || [];
@@ -4739,6 +4898,7 @@ function etaTaxSheet() {
       $("#etx-out").innerHTML = `<div class="card" style="margin-bottom:8px">
         <span class="badge ok">اتحفظ ${applied} رقم ضريبي</span>
         ${(r.unchanged || []).length ? `<span class="badge mute">${r.unchanged.length} كانوا محفوظين</span>` : ""}
+        ${(r.text_fixed || []).length ? `<span class="badge info">${r.text_fixed.length} رقم اتكتب بالنص اللي في التقرير</span>` : ""}
         ${bf.length ? `<span class="badge info">${bf.length} عميل اتسجل رقمه الضريبي</span>` : ""}
         ${bc.length ? `<span class="badge warn">${bc.length} عميل رقمه مختلف</span>` : ""}
         ${skipped.length ? `<span class="badge warn">${skipped.length} صف ماتحفظش</span>` : ""}
