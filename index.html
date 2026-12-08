@@ -1627,6 +1627,8 @@ const Mock = {
         this.save();
         return ok({ id: i.id, tax_no: tax });
       }
+      case "ensureTaxCols":
+        return ok({ sheet: "Invoices", found: ["tax_invoice_no", "tax_assigned_at", "tax_uuid"], added: [], rows: db.invoices.length, missing: [] });
       case "etaTaxMatch": {
         if (!p.pairs) {
           const res = etaMatchRows(p.rows || [], db.invoices);
@@ -1637,6 +1639,13 @@ const Mock = {
         const pairs = p.pairs || [];
         if (!pairs.length) err("مفيش صفوف محددة للحفظ");
         const seen = {}, applied = [], unchanged = [], skipped = [];
+        const buyerWant = {}, buyerFilled = [], buyerConflict = [];
+        const noteBuyer = (inv, pr) => {
+          const bt = String(pr && pr.buyer_tax != null ? pr.buyer_tax : "").replace(/\D/g, "");
+          if (bt.length < 9) return;
+          const cid = String(inv.customer_id || "").trim();
+          if (cid && !buyerWant[cid]) buyerWant[cid] = bt;
+        };
         pairs.forEach(pr => {
           const tax = String(pr.tax_no == null ? "" : pr.tax_no).trim();
           const inv = pr.id ? this.inv(pr.id) : null;
@@ -1649,6 +1658,7 @@ const Mock = {
           const cur = String(inv.tax_invoice_no || "").trim();
           if (cur === tax) {
             if (!inv.tax_uuid && pr.uuid) inv.tax_uuid = String(pr.uuid).trim();
+            noteBuyer(inv, pr);
             unchanged.push({ id: inv.id, invoice_no: inv.invoice_no, tax_no: tax });
             return;
           }
@@ -1656,12 +1666,20 @@ const Mock = {
           inv.tax_invoice_no = tax;
           inv.tax_assigned_at = new Date().toISOString();
           inv.tax_uuid = String(pr.uuid || "").trim();
+          noteBuyer(inv, pr);
           applied.push({ id: inv.id, invoice_no: inv.invoice_no, tax_no: tax, previous: cur });
+        });
+        Object.keys(buyerWant).forEach(cid => {
+          const c = (db.customers || []).find(x => String(x.id) === String(cid));
+          if (!c) return;
+          const have = String(c.tax_no || "").trim();
+          if (!have) { c.tax_no = buyerWant[cid]; buyerFilled.push({ id: cid, name: c.name || "", tax_no: buyerWant[cid] }); }
+          else if (have.replace(/\D/g, "") !== buyerWant[cid]) buyerConflict.push({ id: cid, name: c.name || "", have: have, eta: buyerWant[cid] });
         });
         const maxTax = applied.reduce((s, a) => Math.max(s, Number(a.tax_no) || 0), 0);
         if (maxTax > num(db.settings.tax_serial_last)) db.settings.tax_serial_last = String(maxTax);
         this.save();
-        return ok({ applied, unchanged, skipped, columns: { ok: true, missing: [], message: "" } });
+        return ok({ applied, unchanged, skipped, columns: { ok: true, missing: [], message: "" }, buyer_filled: buyerFilled, buyer_conflict: buyerConflict });
       }
       case "importEtaNumbers": {
         const byNo = {}, byTax = {};
@@ -2095,7 +2113,15 @@ function xlsxBlob(rows, sheetName = "Sheet1", opts = {}) {
   ];
   return zipStore(files);
 }
-function exportXlsx(name, rows, sheetName, widths) { download(name, xlsxBlob(rows, sheetName, { widths }), ""); }
+function exportXlsx(name, rows, sheetName, widths) {
+  const n = rows && rows.length ? rows[0].length : 0;
+  const fixed = (rows || []).map(r => {
+    const a = (r || []).slice(0, n);
+    while (a.length < n) a.push("");
+    return a;
+  });
+  download(name, xlsxBlob(fixed, sheetName, { widths }), "");
+}
 
 /* ---------- الطباعة ---------- */
 function safeName(s) {
@@ -2454,9 +2480,25 @@ VIEWS.invoices = async function (view) {
   };
   $("#exp-xlsx").onclick = () => {
     const invs = [...invFilter.sel].map(id => state.invoices.find(i => i.id === id)).filter(Boolean);
-    const rows = [["رقم الفاتورة", "النوع", "التاريخ", "العميل", "الرقم الضريبي للعميل", "رقم الفاتورة الضريبية", "لينك الفاتورة (ETA)", "الفرع", "الإجمالي قبل الضريبة", "الضريبة", "الإجمالي", "المدفوع", "المتبقي", "الحالة"]];
-    invs.forEach(i => rows.push([i.invoice_no, DOC_LABEL[i.doc_type] || "فاتورة", i.date, customerById(i.customer_id).name || "", customerById(i.customer_id).tax_no || "", String(i.tax_invoice_no || "").trim(), etaUrl(i), branchById(i.branch_id).name || "", num(i.subtotal), num(i.vat_amount), num(i.total), num(i.paid), num(i.total) - num(i.paid), STATUS_LABEL[i.status] || i.status]));
-    exportXlsx(`فواتير-${todayISO()}.xlsx`, rows, "الفواتير", [16, 12, 12, 26, 20, 20, 84, 18, 14, 12, 12, 12, 12, 14]);
+    const cust = i => customerById(i.customer_id) || {};
+    const cols = [
+      ["رقم الفاتورة", 16, i => i.invoice_no],
+      ["النوع", 12, i => DOC_LABEL[i.doc_type] || "فاتورة"],
+      ["التاريخ", 12, i => i.date],
+      ["العميل", 26, i => cust(i).name || ""],
+      ["الرقم الضريبي للعميل", 20, i => String(cust(i).tax_no || "").trim()],
+      ["رقم الفاتورة الضريبية", 20, i => String(i.tax_invoice_no || "").trim()],
+      ["لينك الفاتورة (ETA)", 84, i => etaUrl(i)],
+      ["الفرع", 18, i => (branchById(i.branch_id) || {}).name || ""],
+      ["الإجمالي قبل الضريبة", 14, i => num(i.subtotal)],
+      ["الضريبة", 12, i => num(i.vat_amount)],
+      ["الإجمالي", 12, i => num(i.total)],
+      ["المدفوع", 12, i => num(i.paid)],
+      ["المتبقي", 12, i => num(i.total) - num(i.paid)],
+      ["الحالة", 14, i => STATUS_LABEL[i.status] || i.status]
+    ];
+    const rows = [cols.map(c => c[0])].concat(invs.map(i => cols.map(c => c[2](i))));
+    exportXlsx(`فواتير-${todayISO()}.xlsx`, rows, "الفواتير", cols.map(c => c[1]));
   };
   $("#exp-eta").onclick = () => etaSheet([...invFilter.sel]);
 
@@ -4045,7 +4087,8 @@ function etaMatchRows(rows, invoices) {
       idx: i, raw: p.raw, serial: p.serial, po: p.po || String((r && r.po) || ""),
       cancelled: p.cancelled, reversal: p.reversal,
       total: r2(r && r.total), uuid: String((r && r.uuid) || "").trim(),
-      buyer: String((r && r.buyer) || "").trim()
+      buyer: String((r && r.buyer) || "").trim(),
+      buyer_tax: String((r && r.buyer_tax) || "").replace(/[^\d]/g, "")
     };
   }).filter(function (e) { return e.raw !== "" || e.total !== 0; });
 
@@ -4056,6 +4099,7 @@ function etaMatchRows(rows, invoices) {
       id: String(i.id), invoice_no: String(i.invoice_no || i.id), serial: Number(i.serial) || 0,
       total: r2(i.total), date: String(i.date || ""), po: String(i.po_no || ""),
       tax: String(i.tax_invoice_no == null ? "" : i.tax_invoice_no).trim(),
+      tax_uuid: String(i.tax_uuid == null ? "" : i.tax_uuid).trim(),
       doc_type: String(i.doc_type || "invoice")
     };
   });
@@ -4103,14 +4147,14 @@ function etaMatchRows(rows, invoices) {
 
   var out = E.map(function (e, idx) {
     var row = {
-      eta_raw: e.raw, eta_serial: e.serial, eta_total: e.total, eta_uuid: e.uuid, buyer: e.buyer,
+      eta_raw: e.raw, eta_serial: e.serial, eta_total: e.total, eta_uuid: e.uuid, buyer: e.buyer, buyer_tax: e.buyer_tax,
       cancelled: !!e.cancelled, reversal: !!e.reversal, po: e.po || "",
-      invoice_id: "", invoice_no: "", date: "", app_total: 0, tax_existing: "",
+      invoice_id: "", invoice_no: "", date: "", app_total: 0, tax_existing: "", tax_uuid_existing: "", uuid_missing: false,
       tax_no: "", result: "unmatched", how: "", note: "", alternatives: []
     };
     var fill = function (a) {
       row.invoice_id = a.id; row.invoice_no = a.invoice_no; row.date = a.date;
-      row.app_total = a.total; row.tax_existing = a.tax;
+      row.app_total = a.total; row.tax_existing = a.tax; row.tax_uuid_existing = a.tax_uuid || "";
     };
 
     if (e.reversal) {
@@ -4155,7 +4199,12 @@ function etaMatchRows(rows, invoices) {
     }
     if (a.tax && a.tax === String(e.serial)) {
       row.result = "already"; row.tax_no = a.tax;
-      row.note = "الرقم ده محفوظ على الفاتورة بالفعل";
+      if (!a.tax_uuid && e.uuid) {
+        row.uuid_missing = true;
+        row.note = "الرقم محفوظ — لينك المنصة هيتضاف";
+      } else {
+        row.note = "الرقم ده محفوظ على الفاتورة بالفعل";
+      }
       return row;
     }
     if (a.tax && a.tax !== String(e.serial)) {
@@ -4462,7 +4511,7 @@ function etaDetectColumns(matrix) {
       };
     }
   }
-  return { head: -1, map: { serial: 6, total: 5, uuid: 7, buyer: 9 }, assumed: true };
+  return { head: -1, map: { serial: 6, total: 5, uuid: 7, buyer: 9, buyerTax: 8 }, assumed: true };
 }
 
 function etaRowsFromMatrix(matrix, override) {
@@ -4485,23 +4534,30 @@ function etaRowsFromMatrix(matrix, override) {
       serial: raw,
       total: round2(total),
       uuid: String(at(cells, det.map.uuid) || "").trim(),
-      buyer: String(at(cells, det.map.buyer) || "").trim()
+      buyer: String(at(cells, det.map.buyer) || "").trim(),
+      buyer_tax: String(at(cells, det.map.buyerTax) || "").trim()
     });
   }
   return { rows: rows, assumed: det.assumed, header: det.head, map: det.map, skipped: skipped };
 }
 
 function etaTaxSheet() {
-  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-d</span><button class="icon-btn" data-close>${icon("x")}</button></div>
+  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-e</span><button class="icon-btn" data-close>${icon("x")}</button></div>
     <div id="etx-body">
       <p class="small muted">ارفع كشف الفواتير من بوابة الضرائب (Excel). النظام هيطابق كل سطر مع الفاتورة اللي بنفس المبلغ والترتيب، ويعرضلك المطابقة قبل أي حفظ.</p>
       <div class="field" style="margin-top:10px"><label>ملف تقرير ETA (.xlsx أو .csv)</label>
         <input class="input" type="file" id="etx-file" accept=".xlsx,.csv,text/csv" style="padding:8px"></div>
+      <div class="row" style="margin-top:8px;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="tiny muted">لو الشيت ناقصه أعمدة الترقيم الضريبي:</span>
+        <button class="btn" id="etx-fix" style="padding:6px 12px;font-size:12.5px">فحص وإضافة الأعمدة</button>
+      </div>
       <div id="etx-out" class="small" style="margin-top:10px"></div>
       <div id="etx-actions" class="row sheet-foot"><button class="btn btn-primary" id="etx-run" style="flex:1">تحليل التقرير</button></div>
     </div>`);
 
   let etxRows = [];
+  let etxLastOverride = null;
+  if ($("#etx-fix")) $("#etx-fix").onclick = etxFixCols;
   const invList = state.invoices.slice().sort((a, b) => (num(a.serial) - num(b.serial)) || (a.invoice_no < b.invoice_no ? -1 : 1));
   const invById = {};
   invList.forEach(i => { invById[i.id] = i; });
@@ -4524,7 +4580,7 @@ function etaTaxSheet() {
     const label = (ETX_GROUPS.filter(g => g[0] === row.result)[0] || [, row.result, "", row.result])[3];
     const showRaw = row.eta_raw && row.eta_raw !== String(row.tax_no || "");
     const plain = row.result === "matched" || row.result === "already";
-    const sub = plain ? (row.date ? fmtDate(row.date) : "") : ((row.date ? fmtDate(row.date) + " • " : "") + (row.note || ""));
+    const sub = plain ? ((row.date ? fmtDate(row.date) : "") + (row.uuid_missing ? " • لينك المنصة هيتضاف" : "")) : ((row.date ? fmtDate(row.date) + " • " : "") + (row.note || ""));
     return `<tr data-i="${i}" data-res="${esc(row.result)}">
       <td style="vertical-align:top">
         <input class="input ltr" data-tax inputmode="numeric" value="${esc(row.tax_no || "")}" placeholder="—" style="width:74px;padding:6px;text-align:center" ${row.reversal ? "disabled" : ""}>
@@ -4552,8 +4608,10 @@ function etaTaxSheet() {
       if (!tax || !invId || invId === "__more") return;
       const ow = tr.querySelector("[data-ow]");
       if ((row.result === "conflict" || row.near) && !(ow && ow.checked)) return;
-      if (row.result === "already" && tax === String(row.tax_existing || "")) return;
-      pairs.push({ id: invId, tax_no: tax, uuid: row.eta_uuid || "", overwrite: !!(ow && ow.checked) });
+      if (row.result === "already" && tax === String(row.tax_existing || "")) {
+        if (!(row.uuid_missing && row.eta_uuid)) return;
+      }
+      pairs.push({ id: invId, tax_no: tax, uuid: row.eta_uuid || "", buyer_tax: row.buyer_tax || "", overwrite: !!(ow && ow.checked) });
     });
     return pairs;
   }
@@ -4574,9 +4632,10 @@ function etaTaxSheet() {
     const badges = ETX_GROUPS.filter(g => c[g[0]]).map(g => `<span class="badge ${g[2]}">${c[g[0]]} ${esc(g[1])}</span>`).join("");
     out.innerHTML = `
       ${parsed.assumed ? `<div class="card" style="border-color:#f0d9a8;background:var(--warn-soft);margin-bottom:8px"><span class="small">الملف مافيهوش عناوين أعمدة معروفة — استخدمت ترتيب تصدير ETA الافتراضي (العمود ٧ الرقم الداخلي، العمود ٦ الإجمالي). راجع أول صفين قبل الحفظ.</span></div>` : ""}
-      ${cols.ok ? "" : `<div class="card" style="border-color:#f0c8c2;background:var(--danger-soft);margin-bottom:8px">
+      ${(cols.missing || []).length ? `<div class="card" style="border-color:#f0c8c2;background:var(--danger-soft);margin-bottom:8px">
         <span class="small">${esc(cols.message || "شيت الفواتير ناقصه أعمدة الترقيم الضريبي.")}</span>
-        <p class="tiny muted" style="margin:6px 0 0">من غير العمود ده مفيش حاجة هتتحفظ. شغّل setupAll وبعدين افتح الشاشة دي تاني.</p></div>`}
+        <p class="tiny muted" style="margin:6px 0 0">الأعمدة الناقصة: ${esc((cols.missing || []).join("، "))}. من غيرها الأرقام واللينك مش هيتحفظوا.</p>
+        <button class="btn" id="etx-fix2" style="margin-top:8px">أضف الأعمدة الناقصة دلوقتي</button></div>` : ""}
       <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">${badges}</div>
       <p class="tiny muted" style="margin:0 0 10px">التقرير فيه ${c.eta || 0} سطر، والنظام فيه ${c.invoices || 0} فاتورة (بدون إشعارات دائنة وملغاة).
         ${(res.unassigned || []).length ? `${res.unassigned.length} فاتورة في النظام مالهاش سطر في التقرير.` : ""}
@@ -4604,13 +4663,15 @@ function etaTaxSheet() {
     }
     box.innerHTML = html || `<p class="muted small">مفيش صفوف في التقرير.</p>`;
 
-    $("#etx-actions").innerHTML = cols.ok
+    const colsOk = (cols.missing || []).length === 0;
+    $("#etx-actions").innerHTML = colsOk
       ? `<button class="btn btn-primary" id="etx-save" style="flex:1">حفظ الأرقام على الفواتير</button>
          <button class="btn" id="etx-again">ملف تاني</button>`
       : `<button class="btn" id="etx-again" style="flex:1">ملف تاني</button>`;
 
     if ($("#etx-again")) $("#etx-again").onclick = () => { closeOverlay(); etaTaxSheet(); };
     if ($("#etx-save")) $("#etx-save").onclick = savePreview;
+    if ($("#etx-fix2")) $("#etx-fix2").onclick = async () => { await etxFixCols(); if (etxLastOverride) await etxProceed(etxLastOverride, true); };
 
     const wrap = $("#etx-out");
     wrap.addEventListener("input", updateCount);
@@ -4634,6 +4695,36 @@ function etaTaxSheet() {
     updateCount();
   }
 
+  async function etxFixCols() {
+    const btns = [$("#etx-fix"), $("#etx-fix2")].filter(Boolean);
+    const old = btns.map(b => b.textContent);
+    btns.forEach(b => { b.disabled = true; b.textContent = "جارٍ الفحص…"; });
+    try {
+      const r = await api("ensureTaxCols", {});
+      const found = r.found || [], added = r.added || [];
+      const ar = { tax_invoice_no: "رقم الفاتورة الضريبية", tax_assigned_at: "تاريخ تسجيل الرقم", tax_uuid: "الرقم الإلكتروني (UUID)" };
+      const nm = list => list.map(h => ar[h] ? `${ar[h]} (${h})` : h).join("، ");
+      const lines = [
+        `الشيت «${r.sheet || "الفواتير"}»`,
+        found.length ? `فيه: ${nm(found)}` : "مافيهوش ولا عمود من أعمدة الترقيم الضريبي",
+        added.length ? `ضفت: ${nm(added)}` : "مفيش حاجة ناقصة — مضفتش أي عمود",
+        `الصفوف في الشيت: ${r.rows || 0} — مفيش أي صف اتغيّر`
+      ];
+      const out = $("#etx-out");
+      if (out) out.innerHTML = `<div class="card" style="border-color:${added.length ? "#bfe3d0" : "#ddd"};margin-bottom:8px">
+        <strong class="small">${added.length ? "تمت إضافة الأعمدة الناقصة" : "كل أعمدة الترقيم الضريبي موجودة"}</strong>
+        <p class="small" style="margin:6px 0 0">${esc(lines.join(" · "))}</p>
+        ${added.length ? `<p class="tiny muted" style="margin:6px 0 0">الأعمدة اتضافت في صف العناوين بس. حلّل ملف التقرير تاني عشان اللينك يتحفظ مع الرقم.</p>` : ""}</div>`;
+      await refreshData();
+      return r;
+    } catch (e) {
+      toast(e.message || "تعذر فحص الشيت", "err");
+      return null;
+    } finally {
+      btns.forEach((b, i) => { b.disabled = false; b.textContent = old[i]; });
+    }
+  }
+
   async function savePreview() {
     const pairs = collectPairs();
     if (!pairs.length) { toast("مفيش صفوف محددة للحفظ", "err"); return; }
@@ -4644,11 +4735,16 @@ function etaTaxSheet() {
       await refreshData();
       const applied = (r.applied || []).length;
       const skipped = r.skipped || [];
+      const bf = r.buyer_filled || [], bc = r.buyer_conflict || [];
       $("#etx-out").innerHTML = `<div class="card" style="margin-bottom:8px">
         <span class="badge ok">اتحفظ ${applied} رقم ضريبي</span>
         ${(r.unchanged || []).length ? `<span class="badge mute">${r.unchanged.length} كانوا محفوظين</span>` : ""}
+        ${bf.length ? `<span class="badge info">${bf.length} عميل اتسجل رقمه الضريبي</span>` : ""}
+        ${bc.length ? `<span class="badge warn">${bc.length} عميل رقمه مختلف</span>` : ""}
         ${skipped.length ? `<span class="badge warn">${skipped.length} صف ماتحفظش</span>` : ""}
-        <p class="tiny muted" style="margin:6px 0 0">الأرقام والـ UUID اتحفظوا في شيت الفواتير. الفواتير بقت تطلع في تصدير ETA بالرقم الضريبي.</p></div>
+        <p class="tiny muted" style="margin:6px 0 0">الأرقام واللينك اتحفظوا في شيت الفواتير. الفواتير بقت تطلع في تصدير ETA بالرقم الضريبي.</p></div>
+        ${bc.length ? `<div class="table-wrap" style="margin-bottom:8px"><table><thead><tr><th>العميل</th><th>في النظام</th><th>في تقرير ETA</th></tr></thead><tbody>
+          ${bc.map(x => `<tr><td>${esc(x.name || x.id)}</td><td class="ltr num">${esc(x.have)}</td><td class="ltr num">${esc(x.eta)}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${skipped.length ? `<div class="table-wrap"><table><thead><tr><th>الفاتورة</th><th>الرقم</th><th>السبب</th></tr></thead><tbody>
           ${skipped.map(s => `<tr><td class="ltr">${esc(s.invoice_no || s.id)}</td><td class="num">${esc(s.tax_no || "")}</td><td class="tiny">${esc(s.reason || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
       $("#etx-actions").innerHTML = `<button class="btn btn-primary" id="etx-done" style="flex:1">تمام</button>`;
@@ -4714,6 +4810,7 @@ function etaTaxSheet() {
     };
   }
   async function etxProceed(override, confirmed) {
+    etxLastOverride = override;
     const out = $("#etx-out");
     const parsed = etaRowsFromMatrix(etxMatrix, override);
     if (!parsed.rows.length) throw new Error("مفيش صفوف في الملف — اتأكد إنه تصدير فواتير ETA");
