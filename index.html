@@ -2454,9 +2454,9 @@ VIEWS.invoices = async function (view) {
   };
   $("#exp-xlsx").onclick = () => {
     const invs = [...invFilter.sel].map(id => state.invoices.find(i => i.id === id)).filter(Boolean);
-    const rows = [["رقم الفاتورة", "النوع", "التاريخ", "العميل", "الرقم الضريبي", "الفرع", "الإجمالي قبل الضريبة", "الضريبة", "الإجمالي", "المدفوع", "المتبقي", "الحالة"]];
-    invs.forEach(i => rows.push([i.invoice_no, DOC_LABEL[i.doc_type] || "فاتورة", i.date, customerById(i.customer_id).name || "", customerById(i.customer_id).tax_no || "", branchById(i.branch_id).name || "", num(i.subtotal), num(i.vat_amount), num(i.total), num(i.paid), num(i.total) - num(i.paid), STATUS_LABEL[i.status] || i.status]));
-    exportXlsx(`فواتير-${todayISO()}.xlsx`, rows, "الفواتير", [16, 12, 12, 26, 18, 16, 14, 12, 12, 12, 12, 14]);
+    const rows = [["رقم الفاتورة", "النوع", "التاريخ", "العميل", "الرقم الضريبي للعميل", "رقم الفاتورة الضريبية", "لينك الفاتورة (ETA)", "الفرع", "الإجمالي قبل الضريبة", "الضريبة", "الإجمالي", "المدفوع", "المتبقي", "الحالة"]];
+    invs.forEach(i => rows.push([i.invoice_no, DOC_LABEL[i.doc_type] || "فاتورة", i.date, customerById(i.customer_id).name || "", customerById(i.customer_id).tax_no || "", String(i.tax_invoice_no || "").trim(), etaUrl(i), branchById(i.branch_id).name || "", num(i.subtotal), num(i.vat_amount), num(i.total), num(i.paid), num(i.total) - num(i.paid), STATUS_LABEL[i.status] || i.status]));
+    exportXlsx(`فواتير-${todayISO()}.xlsx`, rows, "الفواتير", [16, 12, 12, 26, 20, 20, 84, 18, 14, 12, 12, 12, 12, 14]);
   };
   $("#exp-eta").onclick = () => etaSheet([...invFilter.sel]);
 
@@ -4492,7 +4492,7 @@ function etaRowsFromMatrix(matrix, override) {
 }
 
 function etaTaxSheet() {
-  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-c</span><button class="icon-btn" data-close>${icon("x")}</button></div>
+  openSheet(`<div class="sheet-head"><h3>ترقيم الفواتير من تقرير ETA</h3><span class="tiny muted" style="white-space:nowrap;align-self:flex-end">نسخة 2026-12-08-d</span><button class="icon-btn" data-close>${icon("x")}</button></div>
     <div id="etx-body">
       <p class="small muted">ارفع كشف الفواتير من بوابة الضرائب (Excel). النظام هيطابق كل سطر مع الفاتورة اللي بنفس المبلغ والترتيب، ويعرضلك المطابقة قبل أي حفظ.</p>
       <div class="field" style="margin-top:10px"><label>ملف تقرير ETA (.xlsx أو .csv)</label>
