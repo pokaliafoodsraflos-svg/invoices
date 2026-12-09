@@ -1591,7 +1591,10 @@ const Mock = {
             doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
             receiver_type: c.customer_type === "company" ? "شركة" : "فرد", receiver_tax: c.tax_no || "", receiver_name: c.name,
             code: l.code, description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
-            currency: "EGP", rate: 1, tax_type: "T1", tax_rate: num(l.tax_rate) || 14, withholding: "", governorate: c.governorate || ""
+            currency: "EGP", rate: 1, tax_type: "T1", tax_rate: num(l.tax_rate) || 14, withholding: "", governorate: c.governorate || "",
+            date: i.date, discount: round2(l.discount || 0), address: c.address || "",
+            doc_code: i.doc_type === "credit_note" ? "C" : (i.doc_type === "debit_note" ? "D" : "I"),
+            receiver_code: c.customer_type === "company" ? "B" : "P"
           }));
         });
         return ok({ rows });
@@ -1722,6 +1725,31 @@ const Mock = {
       }
       case "backup": {
         return ok({ backup: { at: new Date().toISOString(), settings: db.settings, customers: db.customers, products: db.products, branches: db.branches, prices: db.prices, invoices: db.invoices, payments: db.payments, stock: db.stock } });
+      }
+      case "etaShareStatus": {
+        const c = db.etaCreds || {};
+        return ok({ client_id: !!c.client_id, secret1: !!c.secret1, secret2: !!c.secret2, ready: !!(c.client_id && (c.secret1 || c.secret2)), last_ok: c.last_ok || "" });
+      }
+      case "saveEtaShareCreds": {
+        if (!p.client_id && !p.secret1 && !p.secret2) return err("مفيش أي حاجة جديدة تتحفظ. اكتب المفتاح الأول.");
+        const c = db.etaCreds || {};
+        if (p.client_id) c.client_id = true;
+        if (p.secret1) c.secret1 = true;
+        if (p.secret2) c.secret2 = true;
+        db.etaCreds = c; this.save();
+        return ok({ client_id: !!c.client_id, secret1: !!c.secret1, secret2: !!c.secret2, ready: true });
+      }
+      case "clearEtaShareCreds": { db.etaCreds = {}; this.save(); return ok({ client_id: false, secret1: false, secret2: false, ready: false }); }
+      case "etaShareLinks": {
+        let written = 0, already = 0;
+        db.invoices.forEach(i => {
+          if (!i.tax_uuid) i.tax_uuid = ("DEMO" + String(i.invoice_no || i.id)).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 26);
+          const link = "https://invoicing.eta.gov.eg/documents/" + i.tax_uuid + "/share/" + "DEMO0000DEMO0000DEMO0000DEMO000000";
+          if (!i.tax_share_url) { i.tax_share_url = link; written++; } else already++;
+        });
+        db.etaCreds = Object.assign({ client_id: true, secret1: true }, db.etaCreds || {}, { last_ok: new Date().toISOString() });
+        this.save();
+        return ok({ from: p.from || "2026-01-01", to: new Date().toISOString().slice(0, 10), requests: 1, eta_docs: written + already + 2, written: written, already: already, conflict: 0, no_link: 2, not_in_sheet: 0, failed_windows: 0 });
       }
       default: err("أمر غير معروف: " + action);
     }
@@ -2100,6 +2128,8 @@ function zipStore(files) {
   eocd.setUint32(12, centralSize, true); eocd.setUint32(16, offset, true);
   return new Blob(chunks.concat(central, [new Uint8Array(eocd.buffer)]), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
+/* رقم اليوم في إكسل (من 1899-12-30) */
+function xlsxSerial(d) { return Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(1899, 11, 30)) / 86400000); }
 function xmlEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ""); }
 function colName(n) { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
 function xlsxSheetXml(rows, widths) {
@@ -2112,6 +2142,7 @@ function xlsxSheetXml(rows, widths) {
       const ref = colName(ci + 1) + (ri + 1);
       const style = ri === 0 ? ' s="1"' : "";
       if (cell == null || cell === "") { return; }
+      if (cell instanceof Date) { if (!isNaN(cell.getTime())) sheet += `<c r="${ref}" s="2"><v>${xlsxSerial(cell)}</v></c>`; return; }
       if (typeof cell === "number" && isFinite(cell)) sheet += `<c r="${ref}"${style}><v>${cell}</v></c>`;
       else sheet += `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(cell)}</t></is></c>`;
     });
@@ -2131,7 +2162,7 @@ function xlsxBlob(rows, sheetName = "Sheet1", opts = {}) {
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetTags}</sheets></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetRels}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
-    { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>` }
+    { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` }
   ].concat(books.map((b, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xlsxSheetXml(b.rows, b.widths) })));
   return zipStore(files);
 }
@@ -2547,7 +2578,7 @@ VIEWS.invoices = async function (view) {
       ${need.length ? `<div class="table-wrap" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
         ${need.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="ltr">${esc(i.invoice_no)}</td><td>${fmtDate(i.date)}</td><td>${esc(customerById(i.customer_id).name || "")}</td><td class="num">${last === "" ? "?" : num(last) + k + 1}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="small muted">كل الفواتير المحددة عندها رقم ضريبي بالفعل — التصدير هيستخدمه.</p>`}
-      <p class="tiny muted" style="margin-top:10px">الملف اللي بيتصدّر فيه ورقتين: «MiniERP» — دي اللي بترفعها للمنصة زي ما هي — و«أرقام ETA» فيها رقم كل فاتورة والكود الإلكتروني واللينك.</p>
+      <p class="tiny muted" style="margin-top:10px">الملف اللي بيترفع للمنصة ورقة واحدة اسمها «فواتير» بنفس أعمدة قالب المنصة بالظبط. وفي ملف تاني لوحده «أرقام ETA» فيه رقم كل فاتورة والكود الإلكتروني واللينك — مش بيترفع.</p>
       <button class="btn" id="eta-tpl" style="padding:6px 12px;font-size:12.5px;margin-bottom:6px">${icon("download")} تحميل نموذج فاضي للكتابة بالإيد</button>
       <div class="row sheet-foot" style="flex-wrap:wrap;gap:8px">
         <button class="btn btn-primary" id="eta-go" style="flex:1 1 45%;min-width:140px">${icon("download")} ${need.length ? "ترقيم وتصدير" : "تصدير"} (المنصة + الأرقام)</button>
@@ -2591,8 +2622,9 @@ VIEWS.invoices = async function (view) {
   renderList(); updateSelBar();
 };
 
-const ETA_HEAD = ["رقم الفاتورة", "نوع المستند", "نوع المستلم", "الرقم الضريبي للمستلم", "اسم المستلم", "كود الصنف", "وصف السلعة", "كود الوحدة", "السعر", "الكمية", "العملة", "سعر الصرف", "نوع الضريبة", "نسبة الضريبة", "الخصم/التحصيل من المنبع", "المحافظة"];
-const ETA_WIDTHS = [24, 14, 12, 20, 26, 14, 30, 10, 10, 10, 8, 10, 10, 10, 18, 14];
+/* أعمدة قالب المنصة الرسمي (48 عمود) — منقولة حرف بحرف من قالب ETA نفسه، الترتيب مايتغيرش */
+const ETA_HEAD = ["رقم الفاتورة", "نوع المستند", "نوع المستلم", "رقم ضريبى/رقم قومى", "اسم المستلم", "كود الصنف", "الكود الداخلي", "الوصف", "نوع الوحدة", "سعر الوحدة", "الكمية", "خصم الصنف", "خصم البونص", "العملة", "سعر الصرف", "ضريبة 1 فرعي", "ضريبة 1 نسبة", "ضريبة 2 فرعي", "ضريبة 2 نسبة", "ضريبة 3 فرعي", "ضريبة 3 نسبة", "فرق القيمة", "كود دولة المستلم", "المحافظة", "المدينة", "الشارع", "رقم المبنى", "رقم أمر الشراء", "وصف أمر الشراء", "رقم أمر البيع", "وصف أمر البيع", "تاريخ الفاتورة", "تاريخ التوصيل", "UUID المرجع", "نوع وحدة الوزن", "كمية الوزن", "رقم الفاتورة المبدئية", "اسم البنك", "رقم الحساب البنكى", "كود السويفت", "رقم الآيبان (IBAN)", "عنوان البنك", "شروط الدفع", "شروط التسليم", "ميناء التصدير", "طريقة التغليف", "الوزن الإجمالى", "الوزن الصافى"];
+const ETA_WIDTHS = [24, 14, 12, 20, 26, 14, 14, 30, 16, 10, 10, 10, 10, 12, 10, 18, 10, 18, 10, 18, 10, 10, 14, 14, 14, 20, 10, 16, 18, 14, 18, 12, 12, 34, 14, 10, 16, 16, 20, 12, 18, 24, 14, 14, 14, 14, 10, 10];
 const ETA_CODES_SHEET = "أرقام ETA";
 /* أمر الشراء: من خانة الـ PO في الفاتورة زي ما هي، ولو الخانة فاضية من النص المحفوظ نفسه */
 function etaPoFor_(raw, poField) {
@@ -2618,12 +2650,80 @@ function etaNumberCell_(taxText, poField) {
 function etaInvoiceCell_(r) {
   return etaNumberCell_(String((r && r.invoice_no) == null ? "" : r.invoice_no), r && r.po_no);
 }
-/* صفوف ورقة المنصة: «رقم الفاتورة» = أرقام الرقم الضريبي + مسافة + أمر الشراء لو موجود */
-function etaSheetRows(rows) {
-  return (rows || []).map(r => [etaInvoiceCell_(r), r.doc_type, r.receiver_type, r.receiver_tax, r.receiver_name, r.code, r.description, r.unit, num(r.price), num(r.qty), r.currency, num(r.rate), r.tax_type, num(r.tax_rate), r.withholding || "", r.governorate]);
+/* ---------- قالب المنصة: القيم لازم تكون بالشكل «الاسم (الكود)» زي ورقة Lists في القالب ---------- */
+const ETA_UNIT_LABEL = {
+  EA: "قطعة (EA)", PCS: "قطعة (EA)", PCE: "قطعة (EA)", UNIT: "قطعة (EA)",
+  KG: "كيلوجرام (KGM)", KGM: "كيلوجرام (KGM)", KGS: "كيلوجرام (KGM)",
+  GRM: "جرام (GRM)", G: "جرام (GRM)", MGM: "مليجرام (MGM)",
+  TNE: "طن (TNE)", TON: "طن (TNE)", DTN: "ديسيطن (DTN)",
+  LTR: "لتر (LTR)", L: "لتر (LTR)", MLT: "مليلتر (MLT)", HLT: "هكتولتر (HLT)",
+  BOX: "صندوق (BX)", BX: "صندوق (BX)", CTN: "كرتونة (CT)", CT: "كرتونة (CT)", CARTON: "كرتونة (CT)",
+  PKT: "عبوة (PK)", PK: "عبوة (PK)", PACK: "عبوة (PK)",
+  SK: "كيس/شوال (SK)", BAG: "كيس/شوال (SK)", SAC: "كيس/شوال (SK)",
+  DZN: "دستة (DZN)", DZ: "دستة (DZ)", SET: "طقم (SET)", PR: "زوج (PR)",
+  BO: "زجاجة (BO)", BTL: "زجاجة (BO)", BOTTLE: "زجاجة (BO)",
+  CA: "كان (CA)", CS: "علبة (CS)", JR: "جيركن (JR)", BBL: "برميل (BBL)", DRM: "Drum (DRM)",
+  M: "متر (M)", MTR: "متر طولى (MTR)", CMT: "سنتيمتر (CMT)", MMT: "مليمتر (MMT)", KMT: "كيلومتر (KMT)",
+  MTK: "متر مربع (MTK)", MTQ: "متر مكعب (MTQ)", GLL: "جالون (GLL)",
+  RO: "لفة (RO)", RL: "رول (RL)", SHT: "فرخ/لوح (SHT)", PA: "حزمة (PA)", BG: "حقيبة (BG)",
+  PL: "دلو (PL)", TN: "صفيحة (TN)", TK: "خزان (TK)", VI: "قارورة (VI)", BK: "سلة (BK)", BL: "بالة (BL)", CR: "حاوية (CR)"
+};
+const ETA_UNIT_AR = {
+  "قطعة": "قطعة (EA)", "قطع": "قطعة (EA)", "وحدة": "قطعة (EA)",
+  "كيلو": "كيلوجرام (KGM)", "كجم": "كيلوجرام (KGM)", "كيلوجرام": "كيلوجرام (KGM)",
+  "جرام": "جرام (GRM)", "طن": "طن (TNE)",
+  "لتر": "لتر (LTR)", "مليلتر": "مليلتر (MLT)",
+  "كيس": "كيس/شوال (SK)", "شوال": "كيس/شوال (SK)", "خيشة": "كيس/شوال (SK)",
+  "كرتونة": "كرتونة (CT)", "كرتون": "كرتونة (CT)", "علبة": "علبة (CS)", "صندوق": "صندوق (BX)",
+  "عبوة": "عبوة (PK)", "باكت": "عبوة (PK)", "باكو": "عبوة (PK)",
+  "زجاجة": "زجاجة (BO)", "برطمان": "جيركن (JR)", "دستة": "دستة (DZN)", "متر": "متر (M)"
+};
+function etaUnitLabel_(unit) {
+  const raw = String(unit == null ? "" : unit).trim();
+  if (!raw) return "قطعة (EA)";
+  if (/^(each|ea|pcs|pc|piece|pieces|unit)$/i.test(raw)) return "قطعة (EA)";
+  return ETA_UNIT_LABEL[raw.toUpperCase()] || ETA_UNIT_AR[raw] || "قطعة (EA)";
 }
-/* الملف الكامل: ورقة المنصة + ورقة الأرقام */
-function exportEta(rows) {
+/* تاريخ حقيقي في الخلية (مش نص) */
+function etaDateCell_(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso == null ? "" : iso).trim());
+  if (!m) return "";
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+}
+/* صفوف قالب المنصة: 48 عمود بالترتيب الرسمي. اللي مفيش له بيانات عندنا بيفضل فاضي */
+function etaSheetRows(rows) {
+  return (rows || []).map(r => {
+    const dc = String(r.doc_code || "").trim().toUpperCase();
+    const dt = String(r.doc_type || "");
+    const docLabel = (dc === "C" || dt.indexOf("دائن") >= 0) ? "إشعار دائن (C)"
+      : ((dc === "D" || dt.indexOf("مدين") >= 0) ? "إشعار مدين (D)" : "فاتورة (I)");
+    const rc = String(r.receiver_code || "").trim().toUpperCase();
+    const recvLabel = (rc === "B" || (!rc && String(r.receiver_type || "") === "شركة")) ? "شركة (B)" : "فرد (P)";
+    const out = new Array(ETA_HEAD.length).fill("");
+    out[0] = etaInvoiceCell_(r);
+    out[1] = docLabel;
+    out[2] = recvLabel;
+    out[3] = String(r.receiver_tax || "");
+    out[4] = String(r.receiver_name || "");
+    out[5] = String(r.code || "");
+    out[7] = String(r.description || "");
+    out[8] = etaUnitLabel_(r.unit);
+    out[9] = num(r.price);
+    out[10] = num(r.qty);
+    out[11] = num(r.discount);
+    out[13] = "جنيه مصري (EGP)";
+    out[14] = 1;
+    out[15] = "ضريبة القيمة المضافة (V009)";
+    out[16] = num(r.tax_rate);
+    out[22] = "مصر (EG)";
+    out[23] = String(r.governorate || "");
+    out[27] = String(r.po_no || "");
+    out[31] = etaDateCell_(r.date);
+    return out;
+  });
+}
+/* ورقة الأرقام في ملف لوحده — مش بتترفع للمنصة */
+function exportEtaCodes(rows) {
   const invByNo = {};
   (state.invoices || []).forEach(i => { if (i && i.invoice_no) invByNo[String(i.invoice_no)] = i; });
   const data = [ETA_HEAD].concat(etaSheetRows(rows));
@@ -2646,11 +2746,16 @@ function exportEta(rows) {
       String(r.receiver_name || "")
     ]);
   });
-  exportXlsx(`ETA-${todayISO()}.xlsx`, data, "MiniERP", ETA_WIDTHS, [{ name: ETA_CODES_SHEET, rows: codes, widths: [24, 30, 16, 34, 62, 18, 26] }]);
+  exportXlsx(`ETA-${todayISO()}-أرقام.xlsx`, codes, ETA_CODES_SHEET, [24, 30, 16, 34, 62, 18, 26]);
 }
-/* ملف المنصة بس: ورقة واحدة، 16 عمود، مفيش أي حاجة زيادة — ده اللي بيترفع */
+/* ملف المنصة: ورقة واحدة اسمها «فواتير» بالـ48 عمود بتوع القالب الرسمي — ده اللي بيترفع */
 function exportEtaPortal(rows) {
-  exportXlsx(`ETA-Portal-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "MiniERP", ETA_WIDTHS);
+  exportXlsx(`ETA-Portal-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "فواتير", ETA_WIDTHS);
+}
+/* التصدير الكامل: ملف المنصة + ملف الأرقام، اتنين لوحدهم */
+function exportEta(rows) {
+  exportEtaPortal(rows);
+  setTimeout(() => { try { exportEtaCodes(rows); } catch (e) {} }, 800);
 }
 /* ---------- ملف المطابقة: نفس شكل ملف المطابقة اللي بيتعمل بالإيد ---------- */
 const MATCH_HEAD = ["كود الفاتورة", "التاريخ", "العميل", "الإجمالي", "رقم الفاتورة الضريبية", "الرقم الإلكتروني", "اسم المشتري في المنصة", "الحالة"];
@@ -5014,6 +5119,33 @@ function etaTaxSheet() {
   };
 }
 
+/* ---------- لينكات مشاركة الفواتير (ETA) ---------- */
+function arNoun(n, one, two, few, many) {
+  n = Math.abs(Number(n) || 0);
+  if (n === 1) return one;
+  if (n === 2) return two;
+  if (n >= 3 && n <= 10) return few;
+  return many;
+}
+function esSentence(r) {
+  const w = num(r.written), a = num(r.already), n = num(r.no_link), x = num(r.not_in_sheet), f = num(r.failed_windows);
+  const inv = v => arNoun(v, "فاتورة", "فاتورتين", "فواتير", "فاتورة");
+  const doc = v => arNoun(v, "مستند", "مستندين", "مستندات", "مستند");
+  const req = v => arNoun(v, "طلب", "طلبين", "طلبات", "طلب");
+  const parts = [];
+  if (w) parts.push(`كتبت لينك المشاركة في ${w} ${inv(w)}`);
+  if (a) parts.push(`${a} ${inv(a)} عندهم لينك بالفعل`);
+  if (n) parts.push(`${n} ${inv(n)} لسه من غير لينك`);
+  if (x) parts.push(`${x} ${doc(x)} في المنصة مش موجود في الشيت`);
+  if (f) parts.push(`فشل ${f} ${req(f)}`);
+  const s = (parts.length ? parts.join("، و") : "مفيش فواتير في الفترة دي") + ".";
+  return `<div class="card" style="padding:10px 12px">
+    <div class="small">${esc(s)}</div>
+    <div class="tiny muted" style="margin-top:4px">الفترة من <span dir="ltr">${esc(r.from || "")}</span> لـ <span dir="ltr">${esc(r.to || "")}</span> • ${num(r.eta_docs)} ${doc(num(r.eta_docs))} من المنصة • ${num(r.requests)} ${req(num(r.requests))}</div>
+    ${r.error ? `<div class="tiny" style="margin-top:4px;color:var(--bad)">${esc(r.error)}</div>` : ""}
+  </div>`;
+}
+
 /* ---------- الإعدادات ---------- */
 VIEWS.settings = async function (view) {
   const s = state.settings;
@@ -5061,6 +5193,27 @@ VIEWS.settings = async function (view) {
         <button class="btn btn-sm" id="s-pass">${icon("settings")} تغيير كود الدخول</button>
         <button class="btn btn-sm" id="s-out">${icon("power")} تسجيل الخروج</button>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>لينكات مشاركة الفواتير (ETA)</h3></div>
+      <p class="small muted">لينك المشاركة هو اللي بيفتح لأي حد من غير تسجيل دخول. المنصة بترجّعه في نتيجة البحث بتاعتها، فالتطبيق بيجيبه لكل فاتورة مرة واحدة بعد ما تحفظ مفاتيح نظام ERP هنا.</p>
+      <div class="tiny muted" dir="ltr" style="text-align:right;margin-top:2px">2026-12-08-k</div>
+      <div class="grid cols-2" style="margin-top:8px">
+        <div class="field" style="grid-column:1/-1"><label>Client ID</label>
+          <input class="input ltr" id="es-id" dir="ltr" autocomplete="off" placeholder="من صفحة تسجيل ERP"></div>
+        <div class="field"><label>Secret 1</label>
+          <input class="input ltr" id="es-s1" type="password" dir="ltr" autocomplete="new-password" placeholder="بينور مرة واحدة بس"></div>
+        <div class="field"><label>Secret 2 <span class="tiny muted">(اختياري)</span></label>
+          <input class="input ltr" id="es-s2" type="password" dir="ltr" autocomplete="new-password" placeholder="احتياطي"></div>
+      </div>
+      <div class="row" style="margin-top:4px;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-primary" id="es-save">حفظ المفاتيح</button>
+        <button class="btn btn-sm btn-ghost" id="es-clear">مسح المفاتيح</button>
+      </div>
+      <p class="tiny muted" id="es-status" style="margin-top:6px">…</p>
+      <button class="btn btn-block" id="es-run" style="margin-top:10px">جيب لينك المشاركة لكل الفواتير</button>
+      <div id="es-out" style="margin-top:10px"></div>
     </div>
 
     <div class="card">
@@ -5152,6 +5305,48 @@ VIEWS.settings = async function (view) {
   $("#s-flush").onclick = async () => { await flushQueue(false); render(); };
   $("#imp-open").onclick = importSheet;
   $("#eta-tax-open").onclick = etaTaxSheet;
+  /* لينكات مشاركة الفواتير من الـ API */
+  const esRefresh = async () => {
+    const el = $("#es-status");
+    if (!el) return;
+    try {
+      const s = await api("etaShareStatus", {});
+      const bits = [s.client_id ? "Client ID محفوظ ✓" : "Client ID مش محفوظ",
+        s.secret1 ? "Secret 1 محفوظ ✓" : "Secret 1 مش محفوظ"];
+      if (s.secret2) bits.push("Secret 2 محفوظ ✓");
+      el.innerHTML = bits.join(" • ") + (s.last_ok ? `<br>آخر تشغيل ناجح: ${esc(new Date(s.last_ok).toLocaleString("ar-EG"))}` : "");
+    } catch (e) { el.textContent = "تعذر قراءة حالة المفاتيح"; }
+  };
+  esRefresh();
+  $("#es-save").onclick = async () => {
+    const btn = $("#es-save");
+    btn.disabled = true;
+    try {
+      await api("saveEtaShareCreds", { client_id: $("#es-id").value.trim(), secret1: $("#es-s1").value.trim(), secret2: $("#es-s2").value.trim() });
+      $("#es-id").value = ""; $("#es-s1").value = ""; $("#es-s2").value = "";
+      toast("تم حفظ المفاتيح", "ok");
+      await esRefresh();
+    } catch (e) { toast(e.message || "تعذر الحفظ", "err"); }
+    finally { btn.disabled = false; }
+  };
+  $("#es-clear").onclick = async () => {
+    try { await api("clearEtaShareCreds", {}); $("#es-out").innerHTML = ""; toast("تم مسح المفاتيح", "ok"); await esRefresh(); }
+    catch (e) { toast(e.message || "تعذر المسح", "err"); }
+  };
+  $("#es-run").onclick = async () => {
+    const btn = $("#es-run"), out = $("#es-out");
+    btn.disabled = true; btn.textContent = "بيجيب اللينكات…";
+    out.innerHTML = `<p class="small muted">بيكلم المنصة… لو الفواتير كتير ممكن ياخد شوية.</p>`;
+    try {
+      const r = await api("etaShareLinks", { from: "2026-01-01" });
+      out.innerHTML = esSentence(r);
+      await refreshData();
+      await esRefresh();
+      toast("خلصنا", "ok");
+    } catch (e) {
+      out.innerHTML = `<div class="card" style="padding:10px 12px"><span class="badge bad">ماحصلش</span><div class="small" style="margin-top:6px">${esc(e.message || "تعذر جلب اللينكات")}</div></div>`;
+    } finally { btn.disabled = false; btn.textContent = "جيب لينك المشاركة لكل الفواتير"; }
+  };
   const inst = $("#s-install"); if (inst) inst.onclick = async () => { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; render(); };
   $$("[data-q]").forEach(b => b.onclick = async () => { await IDB.qdel(+b.dataset.q); await updatePending(); render(); });
 };
