@@ -406,6 +406,7 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .rm-error{border-color:var(--danger);color:var(--danger);overflow-wrap:anywhere}
 .rm-recipe-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .rm-recipe-grid .card{margin-bottom:0}
+@media(max-width:520px){#recipe-lines .rm-recipe-line{grid-template-columns:minmax(0,1fr) auto}#recipe-lines .rm-recipe-line .field:first-child{grid-column:1/-1}#recipe-lines .rm-recipe-line{padding-bottom:10px;border-bottom:1px solid var(--border)}}
 .rm-recipe-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,.65fr) auto;align-items:end;gap:8px;margin-bottom:10px}
 .rm-recipe-line .icon-btn{width:44px;height:44px}
 .rm-calc-result{margin-top:12px;background:var(--accent-soft);border-radius:12px;padding:12px}
@@ -6195,6 +6196,32 @@ function rmDecimal_(v, label, min) {
     throw new Error(label + ': اكتب رقماً ' + (min ? 'أكبر من صفر' : 'من صفر فأكثر') + ' (حتى 6 منازل عشرية، دون فواصل آلاف)');
   return n;
 }
+/* The decimal entered by the user is stored as text; calculations use V8 Number. */
+function rmRecipeDecimal_(v,label){
+  var s=rmText_(v).replace(/[\u0660-\u0669\u06f0-\u06f9]/g,function(c){return String(c.charCodeAt(0)-(c.charCodeAt(0)>=0x06f0?0x06f0:0x0660));}).replace(/\u066b/g,'.');
+  if(typeof v==='number'&&s.indexOf('e')!==-1) s=String(v.toExponential()).replace(/^(\d)(?:\.(\d+))?e-(\d+)$/,function(_,a,b,k){return '0.'+'0'.repeat(Number(k)-1)+a+(b||'');});
+  if(s.length>340||!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) throw new Error(label+': اكتب رقماً عشرياً أكبر من صفر، بدون فواصل آلاف.');
+  var parts=s.split('.'), int=parts[0].replace(/^0+/,'')||'0', frac=(parts[1]||'').replace(/0+$/,'');
+  var text=int+(frac?'.'+frac:''), sig=(int+frac).replace(/^0+/,'').replace(/0+$/,'');
+  var n=Number(text);
+  if(n<2.2250738585072014e-308 || n>100000000) throw new Error(label+': الكمية خارج نطاق الحساب (أكبر من صفر وحتى 100 مليون).');
+  if(sig.length>15) throw new Error(label+': استخدم حتى 15 رقم معنوي؛ الأصفار في أول الكمية لا تُحسب.');
+  return {text:text,value:n};
+}
+function rmRecipeProduct_(a,b){
+  var n=a*b;
+  if(!Number.isFinite(n)||(a>0&&b>0&&!n)) throw new Error('الكمية الناتجة خارج نطاق الحساب.');
+  return n;
+}
+function rmRecipeDifference_(a,b){
+  return Math.abs(a-b)<=Math.max(Math.abs(a),Math.abs(b))*Number.EPSILON*4?0:a-b;
+}
+function ppFloorUnits_(n){
+  if(n>=Number.MAX_SAFE_INTEGER)return Number.MAX_SAFE_INTEGER;
+  var nearest=Math.round(n);
+  return Math.abs(n-nearest)<=Math.min(1e-8,Math.abs(n)*Number.EPSILON*4)?nearest:Math.floor(n);
+}
+
 function rmFixed_(n) { return Math.round(n * 1000000) / 1000000; }
 function rmPackCount_(v,label,min) {
   var n=rmDecimal_(v,label,min);
@@ -6336,7 +6363,7 @@ function rmRecipeCore_(action, p, db) {
       var id = rmText_(l.id);
       if (!map[id] || used[id]) throw new Error('البند ' + (i + 1) + ': اختر خامة موجودة وغير مكررة');
       used[id] = true;
-      return { id: id, qty: rmDecimal_(l.qty, 'كمية البند ' + (i + 1), 0.000001) };
+      return { id: id, qty: rmRecipeDecimal_(l.qty, 'كمية البند ' + (i + 1)).text };
     });
   }
   var lines = db.getRecipe(pid);
@@ -6348,17 +6375,18 @@ function rmRecipeCore_(action, p, db) {
     if (p.anchor_id) {
       var anchor = lines.find(function (l) { return l.id === p.anchor_id; });
       if (!anchor) throw new Error('اختر خامة من الريسيبي المحفوظة');
-      factor = rmDecimal_(p.qty, 'كمية الخامة المرجعية', 0.000001) / anchor.qty;
-    } else factor = rmDecimal_(p.qty, 'عدد وحدات الصنف النهائي', 0.000001);
-    if (!Number.isFinite(factor) || lines.some(function (l) { return l.qty * factor > 100000000; })) throw new Error('الكمية الناتجة كبيرة جداً. قلّل حجم الدفعة.');
+      factor = rmRecipeDecimal_(p.qty, 'كمية الخامة المرجعية').value / rmRecipeDecimal_(anchor.qty,'كمية الخامة').value;
+    } else factor = rmRecipeDecimal_(p.qty, 'عدد وحدات الصنف النهائي').value;
+    if (!factor || !Number.isFinite(factor) || lines.some(function (l) { return l.qty * factor > 100000000; })) throw new Error('الكمية الناتجة كبيرة جداً. قلّل حجم الدفعة.');
   }
   var cost = 0;
   var out = lines.map(function (l) {
     var m = map[l.id];
     if (!m) throw new Error('فيه خامة غير موجودة في الريسيبي. راجع سجل الخامات.');
-    cost += Number(l.qty) * m.cost;
-    var need = factor === null ? null : rmFixed_(l.qty * factor);
-    return { id: l.id, qty: l.qty, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : rmFixed_(Math.max(0, need - m.stock)) };
+    var q=rmRecipeDecimal_(l.qty,'كمية الخامة');
+    cost += q.value * m.cost;
+    var need = factor === null ? null : rmRecipeProduct_(q.value,factor);
+    return { id: l.id, qty:q.value, qty_text:q.text, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : Math.max(0,rmRecipeDifference_(need,m.stock)) };
   });
   var pack=ppPackLinks_(product,allMaterials);
   return { packaging:pack.lines, packaging_invalid:pack.invalid, packaging_stock:action==='rmRecipeGet'?allMaterials.filter(rmIsPackaging_):undefined, packaging_usage:factor!==null?ppPackaging_([{product:product,grams:product.unit_weight_g,bags:Math.floor(factor)}],allMaterials):undefined, lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
@@ -6579,7 +6607,7 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
   try {
     let data = await api('rmRecipeGet',{ product_id:pid });
     if (!panel.isConnected) return;
-    let draft = data.lines.map(l => ({ id: l.id, qty: l.qty })), dirty = false;
+    let draft = data.lines.map(l => ({ id: l.id, qty: l.qty_text ?? l.qty })), dirty = false;
     body.innerHTML = `<div class="rm-recipe-grid"><div class="card"><div class="rm-title"><h2>مكونات الوحدة الواحدة</h2><span class="badge info" id="recipe-cost"></span></div>
       <p class="small muted">الكمية لكل وحدة من ${esc(data.product.name)}. التكلفة من أسعار الخامات الحالية.</p>
       <div id="recipe-lines"></div><div class="row"><button class="btn" id="recipe-add">${icon('plus')} إضافة خامة</button><button class="btn btn-primary" id="recipe-save">حفظ الريسيبي</button></div>
@@ -6590,6 +6618,7 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
       <button class="btn btn-ghost" id="recipe-calc-btn">احسب الاحتياج والنقص</button></form><div id="recipe-result" class="small" aria-live="polite"></div></div></div><div class="card" id="recipe-packaging"></div>`;
     recipePackagingPanel(panel.querySelector('#recipe-packaging'),data,pid,handleLocked);
     const get = id => panel.querySelector('#' + id), result = get('recipe-result');
+    const recipeNum=n=>`<bdi class="num">${Number(n).toLocaleString('en-EG',{maximumSignificantDigits:15})}</bdi>`;
     function calcButton() { get('recipe-calc-btn').disabled = dirty || !data.lines.length; }
     function refreshBasis() {
       get('recipe-anchor').innerHTML = `<option value="">عدد وحدات الصنف النهائي</option>` + data.lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)} (${esc(l.unit)})</option>`).join('');
@@ -6623,7 +6652,7 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
         if (current !== run || dirty) return;
         get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(x.cost) + ' ج.م';
         const short = x.lines.filter(l => l.short > 0).length;
-        result.innerHTML = `<div class="rm-calc-result"><p><strong>${short ? rmNum(short) + ' خامة ناقصة' : 'الرصيد يكفي لكل الخامات'}</strong>${' · ما يعادل ' + rmNum(x.factor) + ' وحدة من الصنف'}</p>${x.lines.map(l => `<div class="rm-result-line"><div class="rm-title"><strong>${esc(l.name)}</strong><span class="badge ${l.short ? 'bad' : 'ok'}">${l.short ? 'ناقص ' + rmNum(l.short) + ' ' + esc(l.unit) : 'يكفي'}</span></div><div class="muted">المطلوب ${rmNum(l.need)} ${esc(l.unit)} · المتاح ${rmNum(l.stock)} ${esc(l.unit)}</div></div>`).join('')}</div>`;
+        result.innerHTML = `<div class="rm-calc-result"><p><strong>${short ? rmNum(short) + ' خامة ناقصة' : 'الرصيد يكفي لكل الخامات'}</strong>${' · ما يعادل ' + recipeNum(x.factor) + ' وحدة من الصنف'}</p>${x.lines.map(l => `<div class="rm-result-line"><div class="rm-title"><strong>${esc(l.name)}</strong><span class="badge ${l.short ? 'bad' : 'ok'}">${l.short ? 'ناقص ' + recipeNum(l.short) + ' ' + esc(l.unit) : 'يكفي'}</span></div><div class="muted">المطلوب ${recipeNum(l.need)} ${esc(l.unit)} · المتاح ${rmNum(l.stock)} ${esc(l.unit)}</div></div>`).join('')}</div>`;
         result.insertAdjacentHTML('beforeend',ppPackageView(x.packaging_usage));
       } catch(e) { if (!handleLocked(e) && current === run) result.textContent = e.message; }
     };
@@ -6866,12 +6895,12 @@ function ppPlan_(p, materials, products, getLines) {
   if (p.limits !== undefined && (!Array.isArray(p.limits) || p.limits.length > 100)) throw new Error('اختر حتى 100 خامة');
   if (p.mix !== undefined && (!Array.isArray(p.mix) || p.mix.length > 500)) throw new Error('اختر حتى 500 صنف للخلطة');
   var allMaterials=materials; materials=materials.filter(function(m){return !rmIsPackaging_(m);});
-  materials.forEach(function (m) { mats[m.id] = m; budget[m.id] = ppMicro_(Math.max(0, m.stock)); });
+  materials.forEach(function (m) { mats[m.id] = m; budget[m.id] = Math.max(0, m.stock); });
   (p.limits || []).forEach(function (l) {
     var m = mats[l.id];
     if (!m || chosen[l.id]) throw new Error('اختار خامة موجودة، من غير تكرار');
     chosen[l.id] = true;
-    var n = rmText_(l.qty) === '' ? budget[l.id] : ppMicro_(rmDecimal_(l.qty, 'كمية ' + m.name, 0));
+    var n = rmText_(l.qty) === '' ? budget[l.id] : rmDecimal_(l.qty, 'كمية ' + m.name, 0);
     if (n > budget[l.id]) throw new Error('كمية ' + m.name + ' أكبر من رصيدها الحالي. عدّل الكمية أو سيبها فاضية لاستخدام الرصيد.');
     budget[l.id] = n;
   });
@@ -6887,15 +6916,15 @@ function ppPlan_(p, materials, products, getLines) {
     if (!lines || !lines.length || !w) return;
     var uses = Object.create(null), invalid = lines.some(function (l) {
       if (!l || !mats[l.id] || uses[l.id]) return true;
-      try { var base = ppMicro_(rmDecimal_(l.qty,'كمية الخامة',0.000001)); uses[l.id] = source ? base*w/source.weight : base; } catch(e) { return true; }
+      try { var base=rmRecipeDecimal_(l.qty,'كمية الخامة').value; uses[l.id]=source?rmRecipeProduct_(base,w/source.weight):base; } catch(e) { return true; }
       return false;
     });
     if (invalid) { unusable.push({name:pr.name,code:pr.code}); return; }
-    var ids = Object.keys(uses), maximum = Math.min.apply(null, ids.map(function (id) { return Math.floor(budget[id] / uses[id]); }));
-    var row = { id: pr.id, name: pr.name, code: pr.code, weight: w, max: maximum, uses_selected: ids.some(function(id) { return chosen[id]; }),
-      binding: ids.filter(function(id) { return Math.floor(budget[id] / uses[id]) === maximum; }).map(function(id) {return mats[id].name; }),
+    var ids = Object.keys(uses), rawMaximum=Math.min.apply(null,ids.map(function(id){return budget[id]/uses[id];})), maximum=ppFloorUnits_(rawMaximum);
+    var row = { id: pr.id, name: pr.name, code: pr.code, weight: w, max: maximum, max_capped:rawMaximum>Number.MAX_SAFE_INTEGER, uses_selected: ids.some(function(id) { return chosen[id]; }),
+      binding: ids.filter(function(id) { return rawMaximum>Number.MAX_SAFE_INTEGER ? budget[id]/uses[id]===rawMaximum : ppFloorUnits_(budget[id]/uses[id])===maximum; }).map(function(id) {return mats[id].name; }),
       packaging:ppPackagingCapacity_(pr,allMaterials,maximum),
-      ingredients: ids.map(function(id) { return {name:mats[id].name, unit:mats[id].unit_code, qty:uses[id]/1000000}; }) };
+      ingredients: ids.map(function(id) { return {name:mats[id].name, unit:mats[id].unit_code, qty:uses[id]}; }) };
     if (family) { row.family=family.name; row.family_id=family.default_size.id; row.default_size=pr.id===family.default_size.id; }
     eligible[pr.id] = { row:row, uses:uses }; options.push(row);
   });
@@ -6910,17 +6939,17 @@ function ppPlan_(p, materials, products, getLines) {
     var bySize = [];
     Object.keys(eligible[r.id].uses).forEach(function (id) {
       var use = (consumed[id] || 0) + eligible[r.id].uses[id] * val;
-      if (!Number.isFinite(use) || use > Number.MAX_SAFE_INTEGER) throw new Error('الكمية المطلوبة كبيرة جداً. قلّل حجم الخلطة.');
+      if (!Number.isFinite(use) || use > Number.MAX_SAFE_INTEGER/1000000) throw new Error('الكمية المطلوبة كبيرة جداً. قلّل حجم الخلطة.');
       consumed[id] = use;
-      bySize.push({ name: mats[id].name, unit: mats[id].unit_code, qty: eligible[r.id].uses[id] * val / 1000000 });
+      bySize.push({ name: mats[id].name, unit: mats[id].unit_code, qty: eligible[r.id].uses[id] * val });
     });
     if (val) breakdown.push({ name: eligible[r.id].row.name, weight: eligible[r.id].row.weight, qty: val, ingredients: bySize });
   });
   var needed = Object.keys(consumed).filter(function(id) {return consumed[id] > 0;});
   var top = needed.length ? Math.max.apply(null, needed.map(function(id) { return budget[id] === 0 ? Infinity : consumed[id] / budget[id]; })) : 0;
   var balance = Object.keys(mats).filter(function(id) { return chosen[id] || consumed[id]; }).map(function(id) {
-    var m=mats[id], use=consumed[id] || 0, remains=budget[id]-use, ratio=budget[id] === 0 ? (use ? Infinity : 0) : use/budget[id];
-    return { id:id, name:m.name, unit:m.unit_code, budget:budget[id]/1000000, consumed:use/1000000, left:Math.max(0,remains)/1000000, short:Math.max(0,-remains)/1000000, binding:use > 0 && ratio === top };
+    var m=mats[id], use=consumed[id] || 0, remains=rmRecipeDifference_(budget[id],use), ratio=budget[id] === 0 ? (use ? Infinity : 0) : use/budget[id];
+    return { id:id, name:m.name, unit:m.unit_code, budget:budget[id], consumed:use, left:Math.max(0,remains), short:Math.max(0,-remains), binding:use > 0 && ratio === top };
   });
   return { materials:materials.map(function(m) {return {id:m.id,name:m.name,unit:m.unit_code,stock:m.stock};}), options:options, missing:missing, unusable:unusable,
     mix:{ packaging:ppPackaging_(packRuns,allMaterials), units:totalUnits, weight:totalWeight, breakdown:breakdown, feasible:!balance.some(function(x){return x.short>0;}), balance:balance } };
@@ -6944,7 +6973,7 @@ function ppGramsDisplay(g) {
   return (n>0&&n<.005?'<bdi class="num">&lt;0.01</bdi>':ppNum(n))+' '+ppMassLabels[u];
 }
 function ppMaterialDisplay(v,unit) {
-  const u=ppMassUnit_(unit); return u ? ppGramsDisplay(v*PP_MASS_[u]) : ppNum(v)+' '+esc(unit);
+  const u=ppMassUnit_(unit); return u ? ppGramsDisplay(v*PP_MASS_[u]) : (v>0&&v<.005?'<bdi class="num">&lt;0.01</bdi>':ppNum(v))+' '+esc(unit);
 }
 function ppInputDisplay(value) { try { return ppNum(rmDecimal_(value,'',0)); } catch(e) { return 'كمية غير صالحة'; } }
 function ppProductionForm(host,materials,productRows,relock){
@@ -7064,7 +7093,7 @@ VIEWS.planner = async function (view) {
     if(tab==='limits') {
       const options = data.options.slice().sort((a,b)=>Number(b.uses_selected)-Number(a.uses_selected)|| a.name.localeCompare(b.name,'ar') || a.weight-b.weight);
       el('pp-result').innerHTML= `<div class="card"><h2>أقصى عدد وحدات لكل صنف</h2><p class="small muted">الحد الأقصى لكل صنف لو اتعمل لوحده. لخلط أحجام، استخدم «خلطة الأحجام».</p>
-      ${options.length ? options.map(p=>`<article class="pp-line"><div class="rm-title"><div><strong>${esc(p.name)}</strong> <span class="badge mute">${weight(p.weight)}</span></div><strong class="pp-total">${ppNum(p.max)} وحدة</strong></div>
+      ${options.length ? options.map(p=>`<article class="pp-line"><div class="rm-title"><div><strong>${esc(p.name)}</strong> <span class="badge mute">${weight(p.weight)}</span></div><strong class="pp-total">${p.max_capped?'أكثر من ' : ''}${ppNum(p.max)} وحدة</strong></div>
       <div class="small">الخامة المحدِّدة: <strong>${p.binding.map(esc).join('، ')}</strong></div><div class="small muted">لكل وحدة: ${p.ingredients.map(x=>esc(x.name)+' '+amount(x.qty,x.unit)).join(' · ')}</div>
       ${p.packaging?.configured?`<div class="small ${p.packaging.max<p.max?'ppr-short':'muted'}">حسب رصيد التعبئة المرتبطة: ${ppNum(p.packaging.max)} وحدة كحد أقصى${p.packaging.max<p.max?' · التعبئة لا تكفي لكل الوحدات':''}</div>`:'<div class="small muted">التعبئة غير مربوطة لهذا الحجم.</div>'}</article>`).join(''):'<p class="small muted">مفيش أصناف عندها وزن وحدة وريسيبي صالحة للتخطيط.</p>'}</div>`;
       return;
@@ -7105,9 +7134,9 @@ function ppReverse_(p, materials, products, getLines) {
     var m = l && mats[l.id];
     if (!m || seen[l.id]) throw new Error('الريسيبي تحتاج مراجعة. فيه خامة ناقصة أو مكررة.');
     seen[l.id] = true;
-    return { id:m.id, name:m.name, unit:m.unit_code, stock:Math.max(0,Number(m.stock)), per_unit:rmDecimal_(l.qty,'كمية الخامة',0.000001) };
+    return { id:m.id, name:m.name, unit:m.unit_code, stock:Math.max(0,Number(m.stock)), per_unit:rmRecipeDecimal_(l.qty,'كمية الخامة').value };
   });
-  var result = { formula:formula.map(function(l){return Object.assign({},l,{per_unit:l.per_unit*grams/baseGrams});}), grams:grams };
+  var result = { formula:formula.map(function(l){return Object.assign({},l,{per_unit:rmRecipeProduct_(l.per_unit,grams/baseGrams)});}), grams:grams };
   if(family) {
     result.sizes=family.sizes.map(function(s){return {id:s.id,grams:s.weight};});
     var srcProduct=products.find(function(pr){return pr.id===source.id;});
@@ -7116,24 +7145,25 @@ function ppReverse_(p, materials, products, getLines) {
   if (!p.anchor_id) return result;
   var anchor = formula.find(function(l){return l.id === p.anchor_id;});
   if (!anchor) throw new Error('اختار خامة من ريسيبي الصنف');
-  var qty = rmDecimal_(p.qty,'كمية الخامة المرجعية',0.000001);
+  var qty = rmRecipeDecimal_(p.qty,'كمية الخامة المرجعية').value;
   var stockUnit=ppMassUnit_(anchor.unit), inUnit=ppMassUnit_(p.qty_unit);
   if (p.qty_unit && (!inUnit || !stockUnit)) throw new Error('وحدة الكمية لازم تناسب وحدة الخامة المسجلة.');
-  if(inUnit) qty=qty*PP_MASS_[inUnit]/PP_MASS_[stockUnit];
+  if(inUnit) qty=rmRecipeProduct_(qty,PP_MASS_[inUnit]/PP_MASS_[stockUnit]);
   var factor = qty / anchor.per_unit;
-  var batchGrams = factor * baseGrams;
+  if(!factor)throw new Error('حجم الدفعة أصغر من نطاق الحساب.');
+  var batchGrams = rmRecipeProduct_(factor,baseGrams);
   if (!Number.isFinite(batchGrams) || batchGrams > 1000000000000) throw new Error('حجم الدفعة كبير جداً');
   var capacities = formula.map(function(l){return l.stock/l.per_unit;});
   var ceiling = Math.min.apply(null,[factor].concat(capacities));
-  var near = function(a,b){return Math.abs(a-b)<=Math.max(1,Math.abs(a),Math.abs(b))*Number.EPSILON*4;};
-  var whole = function(n){return near(n,Math.round(n)) ? Math.round(n) : Math.floor(n);};
+  var near = function(a,b){return Math.abs(a-b)<=Math.max(Math.abs(a),Math.abs(b))*Number.EPSILON*4;};
+  var whole = ppFloorUnits_;
   var needRows = function(f){return formula.map(function(l){
-    var need = l.per_unit*f, difference = l.stock-need;
-    return {id:l.id,name:l.name,unit:l.unit,stock:l.stock,required:need,short:near(difference,0)?0:Math.max(0,-difference),left:near(difference,0)?0:Math.max(0,difference)};
+    var need = rmRecipeProduct_(l.per_unit,f), difference = rmRecipeDifference_(l.stock,need);
+    return {id:l.id,name:l.name,unit:l.unit,stock:l.stock,required:need,short:Math.max(0,-difference),left:Math.max(0,difference)};
   });};
-  var equiv=batchGrams/grams, bagsWhole=whole(equiv), left=batchGrams-bagsWhole*grams;
+  var equiv=batchGrams/grams, bagsWhole=whole(equiv), left=rmRecipeDifference_(batchGrams,bagsWhole*grams);
   result.batch = { grams:batchGrams, equivalent_units:equiv, bags:bagsWhole, leftover_g:near(left,0)?0:Math.max(0,left),
-    actual_grams:ceiling*baseGrams, actual_bags:whole(ceiling*baseGrams/grams), stock_limited:ceiling<factor&&!near(ceiling,factor),
+    actual_grams:ceiling*baseGrams, actual_bags:whole(ceiling*baseGrams/grams), stock_limited:rmRecipeDifference_(factor,ceiling)>0,
     binding:formula.filter(function(l,i){return near(capacities[i],ceiling);}).map(function(l){return l.name;}), ingredients:needRows(factor) };
   result.batch.packaging=ppPackaging_([{product:product,grams:grams,bags:bagsWhole}],allMaterials);
   if (p.sizes === undefined) return result;
@@ -7149,7 +7179,7 @@ function ppReverse_(p, materials, products, getLines) {
     if (total > 1000000000000) throw new Error('وزن توزيع الأكياس كبير جداً');
     return {grams:g,bags:n,total_g:g*n,ingredients:needRows(g*n/baseGrams)};
   });
-  var diff = batchGrams-total, actualDiff = ceiling*baseGrams-total;
+  var diff = rmRecipeDifference_(batchGrams,total), actualDiff = rmRecipeDifference_(ceiling*baseGrams,total);
   var ing = needRows(total/baseGrams);
   var packaging=ppPackaging_(sizes.map(function(s){
     var f=family && family.sizes.find(function(z){return z.weight===s.grams;});
