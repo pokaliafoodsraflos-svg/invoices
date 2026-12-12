@@ -1,3 +1,6 @@
+
+index.html
+100%
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -393,6 +396,23 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
   .no-print{display:none !important}
 }
 
+/* مخزن الخامات والريسيبي */
+.rm-title,.rm-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.rm-title h3,.rm-result-line{overflow-wrap:anywhere}
+.rm-panel,.rm-mat{min-width:0}
+.rm-mat h3,.rm-title h1{margin-bottom:4px}
+.rm-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:12px 0;padding:10px 0;border-block:1px solid var(--line)}
+.rm-stats div{display:grid;gap:3px;overflow-wrap:anywhere}
+.rm-stats span:not(.num){color:var(--muted);font-size:12px}
+.rm-overview{margin-bottom:12px}
+.rm-error{border-color:var(--danger);color:var(--danger);overflow-wrap:anywhere}
+.rm-recipe-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.rm-recipe-grid .card{margin-bottom:0}
+.rm-recipe-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,.65fr) auto;align-items:end;gap:8px;margin-bottom:10px}
+.rm-recipe-line .icon-btn{width:44px;height:44px}
+.rm-calc-result{margin-top:12px;background:var(--accent-soft);border-radius:12px;padding:12px}
+.rm-result-line{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+@media(min-width:1050px){.rm-recipe-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -1798,6 +1818,8 @@ const Mock = {
         return ok({ from: p.from || "2026-01-01", to: new Date().toISOString().slice(0, 10), requests: 1, eta_docs: written + already + 2, written: written, already: already, conflict: 0, no_link: 2, not_in_sheet: 0, failed_windows: 0 });
       }
       /* ---- النظام الفرعي (وضع تجريبي) ---- */
+      case "rmList": case "rmImport": case "rmMove":
+      case "rmRecipeGet": case "rmRecipeSave": case "rmRecipeCalc": return rmDemo(action, p, this);
       case "subSetup": return ok({ created: [], added: [], setup: { ok: true, missing: [], message: "" } });
       case "subList": {
         const invs = (db.subInvoices || []).slice()
@@ -2089,6 +2111,7 @@ const NAV = [
   { id: "more", label: "المزيد", icon: "more" }
 ];
 const MORE_ITEMS = [
+  { id: "rawmaterials", label: "مخزن المواد الخام", icon: "stock" },
   { id: "subsidiary", label: "النظام الفرعي", icon: "sub" },
   { id: "statement", label: "كشف حساب", icon: "book" },
   { id: "products", label: "الأصناف", icon: "box" },
@@ -2097,7 +2120,7 @@ const MORE_ITEMS = [
   { id: "reports", label: "التقارير", icon: "chart" },
   { id: "settings", label: "الإعدادات", icon: "settings" }
 ];
-const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي" };
+const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي", rawmaterials: "مخزن المواد الخام", recipe: "ريسيبي" };
 
 function renderNav(active) {
   const bn = $("#bottomnav");
@@ -4111,7 +4134,8 @@ VIEWS.products = async function (view) {
         <div class="field"><label>المخزون</label><input class="input num" type="number" step="0.001" id="pr-stock" value="${num(p.stock)}"></div>
         <div class="field"><label>الحد الأدنى</label><input class="input num" type="number" step="0.001" id="pr-min" value="${num(p.min_stock)}"></div>
       </div>
-      <button class="btn btn-primary btn-block" id="pr-save" style="margin-top:14px">حفظ</button>`);
+      <div class="row" style="margin-top:14px"><button class="btn btn-primary" id="pr-save" style="flex:1">حفظ</button>
+      ${id ? `<a class="btn btn-ghost" data-close href="#/recipe?product=${encodeURIComponent(id)}">${icon('book')} ريسيبي</a>` : ''}</div>`);
     $("#pr-save").onclick = async () => {
       const payload = { product: Object.assign({}, p, {
         name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
@@ -4349,7 +4373,7 @@ function excelDate(n) {
   const d = new Date(Date.UTC(1899, 11, 30) + Number(n) * 86400000);
   return isNaN(d) ? String(n) : d.toISOString().slice(0, 10);
 }
-async function readXlsx(file) {
+async function readXlsx(file, keepRows = false) {
   const buf = new Uint8Array(await file.arrayBuffer());
   const dv = new DataView(buf.buffer);
   let eocd = -1;
@@ -4364,6 +4388,7 @@ async function readXlsx(file) {
     if (dv.getUint32(off, true) !== 0x02014b50) break;
     const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
     const nameLen = dv.getUint16(off + 28, true), extraLen = dv.getUint16(off + 30, true), cmtLen = dv.getUint16(off + 32, true);
+    if (keepRows && dv.getUint32(off + 24, true) > 12 * 1024 * 1024) throw new Error("حجم بيانات ملف Excel أكبر من الحد المسموح");
     const lho = dv.getUint32(off + 42, true);
     const name = new TextDecoder().decode(buf.slice(off + 46, off + 46 + nameLen));
     files[name] = { method, csize, lho };
@@ -4409,6 +4434,7 @@ async function readXlsx(file) {
       seq = idx + 1;
       const body = m[2] || "";
       const cells = [];
+      const bad = new Set();
       let auto = 0;
       // كل خلية: من <c لحد <c اللي بعدها — مش معتمدين على </c> عشان الخلايا الفاضية بتيجي <c .../>
       const segs = body.split(/<c[\s>]/);
@@ -4423,15 +4449,21 @@ async function readXlsx(file) {
         auto = ci + 1;
         const type = (/t="([^"]+)"/.exec(cAttrs) || [])[1] || "";
         const vm = /<v>([\s\S]*?)<\/v>/.exec(content);
+        if (keepRows && (type === "e" || type === "b" || /<f(?:[\s/>])/.test(content))) bad.add(ci);
         let v = "";
         if (type === "s" && vm) v = strings[+vm[1]] || "";
         else if (type === "inlineStr") { const im = /<t[^>]*>([\s\S]*?)<\/t>/.exec(content); v = im ? im[1] : ""; }
         else if (vm) v = vm[1];
         cells[ci] = decodeXml(v);
       }
-      rows[idx] = Array.from(cells, x => (x == null ? "" : x));
+      const values = Array.from(cells, x => (x == null ? "" : x));
+      if (keepRows) {
+        values.rmRow = idx + 1;
+        if (bad.size) values.rmBad = bad;
+        if (bad.size || values.some(x => String(x).trim())) rows.push(values);
+      } else rows[idx] = values;
     }
-    return rows.filter(r => r && r.some(x => String(x).trim() !== ""));
+    return keepRows ? rows : rows.filter(r => r && r.some(x => String(x).trim() !== ""));
   }
   const sheetName = Object.keys(files).find(n => n === "xl/worksheets/sheet1.xml") || Object.keys(files).find(n => /^xl\/worksheets\/.*\.xml$/.test(n));
   const out = parseSheet(await read(sheetName));
@@ -6075,6 +6107,279 @@ VIEWS.subsidiary = async function (view) {
   };
 
   await reload();
+};
+
+/* Shared raw-material rules: used by Apps Script and the local demo. */
+var RM_HEADERS = ['كود الخامة', 'اسم الخامة', 'الوحدة', 'رصيد أول المدة', 'تكلفة الوحدة', 'الحد الأدنى'];
+var RM_EXAMPLE = ['EXAMPLE-RAW', 'مثال: دقيق', 'كجم', 25, 32.5, 5];
+var RM_TAG = 'raw_material';
+function rmText_(v) { return String(v == null ? '' : v).trim(); }
+function rmDecimal_(v, label, min) {
+  var s = rmText_(v).replace(/[\u0660-\u0669\u06f0-\u06f9]/g, function (c) { return String(c.charCodeAt(0) - (c.charCodeAt(0) >= 0x06f0 ? 0x06f0 : 0x0660)); }).replace(/\u066b/g, '.');
+  var n = Number(s);
+  if (!/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/.test(s) || !Number.isFinite(n) || n < min || n > 100000000)
+    throw new Error(label + ': اكتب رقماً ' + (min ? 'أكبر من صفر' : 'من صفر فأكثر') + ' (حتى 6 منازل عشرية، دون فواصل آلاف)');
+  return n;
+}
+function rmFixed_(n) { return Math.round(n * 1000000) / 1000000; }
+function rmValidate_(cells) {
+  if (!Array.isArray(cells) || cells.length !== 6) throw new Error('بيانات الخامة ناقصة');
+  var txt = cells.slice(0, 3).map(rmText_);
+  txt.forEach(function (v, i) {
+    if (!v || v.length > [80, 200, 40][i] || /^[=]/.test(v) || /[\x00-\x1f\x7f]/.test(v)) throw new Error('حقل «' + RM_HEADERS[i] + '» مطلوب ويجب أن يكون نصاً صالحاً');
+  });
+  if (txt[0].toUpperCase() === RM_EXAMPLE[0]) throw new Error('ده صف المثال. احذفه أو استبدله ببيانات الخامة الحقيقية.');
+  return { code: txt[0], name: txt[1], unit_code: txt[2], opening_qty: rmDecimal_(cells[3], RM_HEADERS[3], 0), cost: rmDecimal_(cells[4], RM_HEADERS[4], 0), min_stock: rmDecimal_(cells[5], RM_HEADERS[5], 0) };
+}
+function rmBalances_(materials, moves) {
+  var by = Object.create(null);
+  moves.forEach(function (m) { by[m.product_id] = (by[m.product_id] || 0) + Math.round(Number(m.qty) * 1000000) * (m.type === 'out' ? -1 : 1); });
+  return materials.map(function (m) { return Object.assign({}, m, { stock: (by[m.id] || 0) / 1000000, cost: Number(m.cost), min_stock: Number(m.min_stock), opening_qty: Number(m.opening_qty) }); });
+}
+function rmImportCore_(rows, db) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 1000) throw new Error('اختر ملفاً يحتوي على 1 إلى 1000 صف بيانات');
+  var catalog = Object.create(null), report = { added: 0, skipped: 0, errors: [] }, newMoves = [], moveIds = Object.create(null);
+  db.materials().forEach(function (m) { catalog[rmText_(m.code).toUpperCase()] = m; });
+  db.moves().forEach(function (m) { moveIds[m.id] = true; });
+  rows.forEach(function (r, i) {
+    var m;
+    try { if (r.error) throw new Error('الخانات لازم تكون قيم ثابتة، مش صيغ أو أخطاء إكسل'); m = rmValidate_(r.cells); }
+    catch (e) { report.errors.push({ row: Number(r.row) || i + 2, message: e.message }); return; }
+    var k = m.code.toUpperCase(), old = catalog[k];
+    if (old && ['code','name','unit_code','opening_qty','cost','min_stock'].some(function (f) { return String(old[f]) !== String(m[f]); })) {
+      report.errors.push({ row: Number(r.row) || i + 2, message: 'كود الخامة موجود ببيانات مختلفة. الاستيراد لم يغيّر الخامة أو رصيدها.' }); return;
+    }
+    if (!old) { m.id = 'RAW-' + db.id(); db.put(m); catalog[k] = m; report.added++; }
+    else { m = old; report.skipped++; }
+    var mid = m.id + '-opening';
+    if (Number(m.opening_qty) > 0 && !moveIds[mid]) {
+      newMoves.push(db.movement(m, mid, 'in', Number(m.opening_qty), 'رصيد أول المدة', ''));
+      moveIds[mid] = true;
+    }
+  });
+  db.append(newMoves);
+  return report;
+}
+function rmMoveCore_(p, db) {
+  var request = rmText_(p.request_id), note = rmText_(p.note), dir = p.type;
+  if (!/^[a-zA-Z0-9-]{12,80}$/.test(request)) throw new Error('معرّف الحركة غير صالح');
+  if ((dir !== 'in' && dir !== 'out') || note.length > 250 || /^=/.test(note)) throw new Error('بيانات الحركة غير صالحة');
+  var qty = rmDecimal_(p.qty, 'الكمية', 0.000001), moves = db.moves(), mid = 'RAW-MOVE-' + request;
+  var prev = moves.find(function (m) { return m.id === mid; });
+  if (prev) {
+    if (prev.product_id !== p.id || prev.type !== dir || Number(prev.qty) !== qty || rmText_(prev.note) !== note) throw new Error('معرّف الحركة مستخدم لبيانات مختلفة');
+    return { duplicate: true };
+  }
+  var m = rmBalances_(db.materials(), moves).find(function (m) { return m.id === p.id; });
+  if (!m) throw new Error('الخامة غير موجودة');
+  if (!moves.some(function (r) { return r.id === m.id + '-opening'; }) && m.opening_qty > 0) throw new Error('أعد استيراد الخامة لتسجيل رصيد أول المدة قبل تسجيل الحركات');
+  if (dir === 'out' && qty > m.stock) throw new Error('الكمية أكبر من الرصيد المتاح');
+  db.append([db.movement(m, mid, dir, qty, 'حركة خامات يدوية', note)]);
+  return { duplicate: false };
+}
+function rmRecipeCore_(action, p, db) {
+  var pid = rmText_(p.product_id), product = db.product(pid);
+  if (!product) throw new Error('الصنف النهائي غير موجود');
+  var materials = rmBalances_(db.materials(), db.moves()), map = Object.create(null), used = Object.create(null);
+  materials.forEach(function (m) { map[m.id] = m; });
+  function parse(lines) {
+    if (!Array.isArray(lines) || lines.length > 100) throw new Error('الريسيبي تقبل حتى 100 خامة');
+    return lines.map(function (l, i) {
+      var id = rmText_(l.id);
+      if (!map[id] || used[id]) throw new Error('البند ' + (i + 1) + ': اختر خامة موجودة وغير مكررة');
+      used[id] = true;
+      return { id: id, qty: rmDecimal_(l.qty, 'كمية البند ' + (i + 1), 0.000001) };
+    });
+  }
+  var lines = db.getRecipe(pid);
+  if (action === 'rmRecipeSave') { lines = parse(p.lines); db.setRecipe(pid, lines); }
+  var factor = null;
+  if (action === 'rmRecipeCalc') {
+    if (!lines.length) throw new Error('احفظ الريسيبي قبل الحساب');
+    if (p.anchor_id) {
+      var anchor = lines.find(function (l) { return l.id === p.anchor_id; });
+      if (!anchor) throw new Error('اختر خامة من الريسيبي المحفوظة');
+      factor = rmDecimal_(p.qty, 'كمية الخامة المرجعية', 0.000001) / anchor.qty;
+    } else factor = rmDecimal_(p.qty, 'عدد وحدات الصنف النهائي', 0.000001);
+    if (!Number.isFinite(factor) || lines.some(function (l) { return l.qty * factor > 100000000; })) throw new Error('الكمية الناتجة كبيرة جداً. قلّل حجم الدفعة.');
+  }
+  var cost = 0;
+  var out = lines.map(function (l) {
+    var m = map[l.id];
+    if (!m) throw new Error('فيه خامة غير موجودة في الريسيبي. راجع سجل الخامات.');
+    cost += Number(l.qty) * m.cost;
+    var need = factor === null ? null : rmFixed_(l.qty * factor);
+    return { id: l.id, qty: l.qty, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : rmFixed_(Math.max(0, need - m.stock)) };
+  });
+  return { lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
+}
+
+const RM_TEMPLATE_XLSX = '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';
+function rmTemplate() {
+  const bytes = Uint8Array.from(atob(RM_TEMPLATE_XLSX), c => c.charCodeAt(0));
+  download('نموذج-المواد-الخام.xlsx', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), '');
+}
+const rmQ = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 6 });
+const rmFmt = x => rmQ.format(Number(x));
+const rmNum = x => `<bdi class="num">${rmFmt(x)}</bdi>`;
+function rmDemo(action, p, mock) {
+  const x = mock.load();
+  x.rawMaterials ||= []; x.rawMoves ||= []; x.productRecipes ||= {};
+  const db = {
+    materials: () => x.rawMaterials, moves: () => x.rawMoves,
+    id: () => uid('mat'), put: row => x.rawMaterials.push(row),
+    product: id => x.products.find(p => p.id === id),
+    getRecipe: id => Object.hasOwn(x.productRecipes, id) ? x.productRecipes[id] : [], setRecipe: (id, lines) => x.productRecipes[id] = lines,
+    movement: (m, id, dir, qty, ref, note) => ({ id, asset_type: RM_TAG, product_id: m.id, code: m.code, name: m.name, date: todayISO(), type: dir, qty, ref_type: ref, note }),
+    append: a => x.rawMoves.push(...a)
+  };
+  let result;
+  if (action === 'rmList') result = { materials: rmBalances_(db.materials(), db.moves()), moves: db.moves().slice().reverse().slice(0,300) };
+  else if (action === 'rmImport') result = rmImportCore_(p.rows, db);
+  else if (action === 'rmMove') result = rmMoveCore_(p, db);
+  else result = rmRecipeCore_(action, p, db);
+  if (['rmImport','rmMove','rmRecipeSave'].includes(action)) mock.save();
+  return { ok: true, ...result };
+}
+async function rmReadFile(file) {
+  if (!/\.xlsx$/i.test(file.name) || file.size > 5 * 1024 * 1024) throw new Error('اختر ملف Excel بصيغة .xlsx وحجم لا يزيد عن 5 ميجابايت');
+  const rows = (await readXlsx(file, true)).filter(Boolean);
+  const meaningful = row => row && (row.rmBad || row.some(x => rmText_(x)));
+  const header = rows.findIndex(meaningful);
+  if (rows[header]?.rmBad) throw new Error('صف العناوين يجب أن يحتوي على نص ثابت بدون صيغ أو أخطاء.');
+  const norm = x => subHeadNorm_(x);
+  const h = (rows[header] || []).map(norm);
+  const aliases = RM_HEADERS.map(x => [norm(x)]);
+  [['كود','code','raw material code'],['الخامة','اسم المادة الخام','name'],['وحدة','unit'],['الرصيد الافتتاحي','رصيد افتتاحي','opening balance'],['التكلفة','unit cost','cost'],['حد أدنى','minimum stock','minimum']].forEach((a,i) => aliases[i].push(...a.map(norm)));
+  const ix = aliases.map((names,i) => {
+    const hits = h.flatMap((x,j) => names.includes(x) ? [j] : []);
+    if (hits.length !== 1) throw new Error('عنوان «' + RM_HEADERS[i] + '» ' + (hits.length ? 'مكرر' : 'غير موجود') + ' في صف العناوين. استخدم النموذج.');
+    return hits[0];
+  });
+  return rows.slice(header + 1).filter(meaningful).map(r => ({ row: r.rmRow, error: ix.some(j => r.rmBad?.has(j)), cells: ix.map(j => r[j] ?? '') }));
+}
+function rmImportReport(r) {
+  openSheet(`<div class="sheet-head"><h3>نتيجة استيراد الخامات</h3><button class="icon-btn" aria-label="إغلاق" data-close>${icon('x')}</button></div>
+    <p>${rmNum(r.added)} خامة جديدة · ${rmNum(r.skipped)} موجودة بالفعل · ${rmNum(r.errors.length)} صف لم يُستورد</p>
+    ${r.errors.length ? `<ul class="small" style="padding-inline-start:24px">${r.errors.map(e => `<li>صف ${rmNum(e.row)}: ${esc(e.message)}</li>`).join('')}</ul>` : ''}
+    <button class="btn btn-primary btn-block" data-close>تمام</button>`);
+}
+function rmMoveForm(m, reload) {
+  const id = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + String(Math.random()).slice(2));
+  openSheet(`<div class="sheet-head"><h3>حركة خامة: ${esc(m.name)}</h3><button class="icon-btn" aria-label="إغلاق" data-close>${icon('x')}</button></div>
+    <form id="rm-move-form" class="grid"><p class="muted small">الرصيد الحالي: ${rmNum(m.stock)} ${esc(m.unit_code)}</p>
+      <label class="field">نوع الحركة<select id="rm-dir" class="select"><option value="in">وارد</option><option value="out">صادر</option></select></label>
+      <label class="field">الكمية (${esc(m.unit_code)})<input id="rm-qty" class="input ltr" inputmode="decimal" required></label>
+      <label class="field">ملاحظة اختيارية<input id="rm-note" class="input" maxlength="250"></label>
+      <p class="small" style="color:var(--danger)" id="rm-move-msg" role="status"></p><button class="btn btn-primary">تسجيل الحركة</button></form>`);
+  $('#rm-move-form').onsubmit = async e => {
+    e.preventDefault(); const f = e.currentTarget, b = f.querySelector('button'), msg = $('#rm-move-msg');
+    b.disabled = true;
+    try { await api('rmMove', { id: m.id, type: $('#rm-dir').value, qty: $('#rm-qty').value, note: $('#rm-note').value, request_id: id }); if (f.isConnected) closeOverlay(); await reload(); }
+    catch (err) { msg.textContent = err.message; }
+    finally { b.disabled = false; }
+  };
+}
+VIEWS.rawmaterials = async function (view) {
+  view.innerHTML = `<section id="rm-panel"><div class="card"><div class="rm-title"><div><h1>مخزن المواد الخام</h1><p class="small muted">أرصدة الخامات وحركاتها، منفصلة عن أصناف البيع.</p></div>
+    <div class="row"><button class="btn btn-ghost" id="rm-template">${icon('download')} نموذج Excel</button><button class="btn btn-primary" id="rm-import">${icon('file')} استيراد Excel</button></div></div>
+    <input type="file" id="rm-file" accept=".xlsx" hidden><p class="small muted" style="margin-top:10px">احذف صف المثال قبل الاستيراد. استخدم كوداً ثابتاً لكل خامة.</p></div>
+    <div id="rm-error" role="status"></div>
+    <div class="segmented" style="margin:12px 0"><button id="rm-bal" class="active">الأرصدة</button><button id="rm-log">الحركات</button></div>
+    <div id="rm-body" aria-live="polite"><p class="muted">جارٍ التحميل…</p></div></section>`;
+  const panel = $('#rm-panel'), body = $('#rm-body'), status = $('#rm-error'), b = $('#rm-import'), file = $('#rm-file');
+  let mode = 'balance', data = null, low = false;
+  function draw() {
+    if (!panel.isConnected || !data) return;
+    if (mode === 'moves') {
+      body.innerHTML = data.moves.length ? `<p class="small muted">أحدث ${rmNum(data.moves.length)} حركة للخامات</p><div class="grid cols-2">${data.moves.map(m => `<div class="card tight"><div class="rm-title"><strong>${esc(m.name)}</strong><span class="badge ${m.type === 'out' ? 'warn' : 'ok'}">${m.type === 'out' ? 'صادر' : 'وارد'} ${rmNum(m.qty)} ${esc((data.materials.find(x=>x.id===m.product_id) || {}).unit_code || '')}</span></div><div class="small muted">${esc(fmtDate(m.date))} · ${esc(m.ref_type)}${m.note ? ' · ' + esc(m.note) : ''}</div></div>`).join('')}</div>` : emptyState('stock','لا توجد حركات خامات','تظهر هنا الأرصدة الافتتاحية والحركات اليدوية.');
+      return;
+    }
+    const all = data.materials, below = m => m.stock <= m.min_stock, rows = all.filter(m => !low || below(m));
+    body.innerHTML = `<div class="rm-overview card tight"><span><strong>${rmNum(all.length)}</strong> خامة</span><span><strong>${rmNum(all.filter(below).length)}</strong> عند الحد أو أقل</span><label class="check"><input type="checkbox" id="rm-low" ${low ? 'checked' : ''}> مخزون منخفض فقط</label></div>
+      ${rows.length ? `<div class="grid cols-2">${rows.map(m => `<article class="card rm-mat"><div class="rm-title"><div><h3>${esc(m.name)}</h3><bdi class="muted small">${esc(m.code)}</bdi></div><span class="badge ${m.stock <= 0 ? 'bad' : below(m) ? 'warn' : 'ok'}">${m.stock <= 0 ? 'نفد' : below(m) ? 'مخزون منخفض' : 'متاح'}</span></div>
+        <div class="rm-stats"><div><span>الرصيد</span><strong>${rmNum(m.stock)} ${esc(m.unit_code)}</strong></div><div><span>الحد الأدنى</span><strong>${rmNum(m.min_stock)}</strong></div><div><span>تكلفة الوحدة</span><strong>${rmNum(m.cost)} ج.م</strong></div></div>
+        <div class="rm-title"><span class="small muted">رصيد أول المدة: ${rmNum(m.opening_qty)}</span><button class="btn btn-sm" data-rm="${esc(m.id)}">${icon('plus')} تسجيل حركة</button></div></article>`).join('')}</div>` : emptyState('stock',low ? 'لا توجد خامات منخفضة' : 'لا توجد خامات بعد',low ? 'ألغِ الفلتر لعرض الكل.' : 'نزّل النموذج واملأه ثم استورد الملف.')}`;
+    panel.querySelector('#rm-low').onchange = e => { low = e.target.checked; draw(); };
+    panel.querySelectorAll('[data-rm]').forEach(el => el.onclick = () => rmMoveForm(all.find(m => m.id === el.dataset.rm), reload));
+  }
+  async function reload() {
+    try { data = await api('rmList'); status.textContent = ''; status.className = ''; draw(); }
+    catch (e) { status.textContent = e.message; status.className = 'card rm-error'; body.textContent = ''; }
+  }
+  $('#rm-bal').onclick = () => { mode = 'balance'; panel.querySelector('#rm-bal').classList.add('active'); panel.querySelector('#rm-log').classList.remove('active'); draw(); };
+  $('#rm-log').onclick = () => { mode = 'moves'; panel.querySelector('#rm-log').classList.add('active'); panel.querySelector('#rm-bal').classList.remove('active'); draw(); };
+  $('#rm-template').onclick = rmTemplate;
+  b.onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = ''; if (!f) return;
+    b.disabled = true; status.textContent = 'جارٍ الاستيراد…';
+    try { const report = await api('rmImport', { rows: await rmReadFile(f) }); await reload(); if (panel.isConnected) rmImportReport(report); }
+    catch (e) { status.textContent = e.message; status.className = 'card rm-error'; }
+    finally { b.disabled = false; }
+  };
+  await reload();
+};
+VIEWS.recipe = async function (view, route) {
+  const products = state.products;
+  const pid = route.q.product || '';
+  view.innerHTML = `<section id="recipe-panel"><div class="card"><h1>ريسيبي</h1><p class="small muted">مرجع للكميات وتكلفة الوحدة وتحضير الدفعات. الحساب لا يحجز ولا يخصم من المخزون.</p>
+    <label class="field">الصنف النهائي<select class="select" id="recipe-product"><option value="">اختر صنفاً نهائياً</option>${products.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)} · ${esc(p.code)}</option>`).join('')}</select></label></div>
+    <div id="recipe-body"><p class="muted">${pid ? 'جارٍ التحميل…' : 'اختر الصنف لعرض أو تعديل الريسيبي.'}</p></div></section>`;
+  const panel = $('#recipe-panel'), body = $('#recipe-body');
+  $('#recipe-product').onchange = e => { location.hash = '#/recipe' + (e.target.value ? '?product=' + encodeURIComponent(e.target.value) : ''); };
+  if (!pid) return;
+  try {
+    let data = await api('rmRecipeGet',{ product_id:pid });
+    if (!panel.isConnected) return;
+    let draft = data.lines.map(l => ({ id: l.id, qty: l.qty })), dirty = false;
+    body.innerHTML = `<div class="rm-recipe-grid"><div class="card"><div class="rm-title"><h2>مكونات الوحدة الواحدة</h2><span class="badge info" id="recipe-cost"></span></div>
+      <p class="small muted">الكمية لكل وحدة من ${esc(data.product.name)}. التكلفة من أسعار الخامات الحالية.</p>
+      <div id="recipe-lines"></div><div class="row"><button class="btn" id="recipe-add">${icon('plus')} إضافة خامة</button><button class="btn btn-primary" id="recipe-save">حفظ الريسيبي</button></div>
+      <p class="small" style="margin:8px 0 0" id="recipe-status" role="status"></p></div>
+      <div class="card"><h2>حاسبة تحضير الدفعة</h2><p class="small muted">اختر أي خامة وأدخل كميتها. باقي الكميات تتغير بنفس النسبة. أو احسب بعدد وحدات الصنف النهائي.</p>
+      <form class="grid" id="recipe-calc"><label class="field">الحساب على أساس<select class="select" id="recipe-anchor"></select></label>
+      <label class="field"><span id="recipe-amount-label">الكمية</span><input class="input" id="recipe-amount" dir="ltr" inputmode="decimal" placeholder="مثال: 10" required></label>
+      <button class="btn btn-ghost" id="recipe-calc-btn">احسب الاحتياج والنقص</button></form><div id="recipe-result" class="small" aria-live="polite"></div></div></div>`;
+    const get = id => panel.querySelector('#' + id), result = get('recipe-result');
+    function calcButton() { get('recipe-calc-btn').disabled = dirty || !data.lines.length; }
+    function refreshBasis() {
+      get('recipe-anchor').innerHTML = `<option value="">عدد وحدات الصنف النهائي</option>` + data.lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)} (${esc(l.unit)})</option>`).join('');
+      get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(data.cost) + ' ج.م';
+      amountLabel(); calcButton();
+    }
+    function amountLabel() { const l = data.lines.find(l => l.id === get('recipe-anchor').value); get('recipe-amount-label').textContent = l ? 'كمية ' + l.name + ' (' + l.unit + ')' : 'عدد وحدات الصنف النهائي'; }
+    function edit() { dirty = true; calcButton(); get('recipe-status').textContent = 'احفظ التغييرات قبل الحساب.'; result.textContent = ''; }
+    function drawLines() {
+      get('recipe-lines').innerHTML = draft.length ? draft.map((l,i) => `<div class="rm-recipe-line"><label class="field">الخامة<select class="select" data-rmi="${i}"><option value="">اختر خامة</option>${data.materials.map(m=>`<option value="${esc(m.id)}" ${m.id===l.id?'selected':''}>${esc(m.name)} (${esc(m.unit_code)})</option>`).join('')}</select></label>
+       <label class="field">كمية لكل وحدة<input class="input ltr" inputmode="decimal" data-rmq="${i}" value="${esc(l.qty)}"></label><button class="icon-btn" aria-label="إزالة البند ${i+1}" data-rmd="${i}">${icon('trash')}</button></div>`).join('') : '<p class="small muted">لا توجد مكونات. أضف خامة للبدء.</p>';
+      panel.querySelectorAll('[data-rmi]').forEach(x => x.onchange = () => { draft[x.dataset.rmi].id = x.value; edit(); });
+      panel.querySelectorAll('[data-rmq]').forEach(x => x.oninput = () => { draft[x.dataset.rmq].qty = x.value; edit(); });
+      panel.querySelectorAll('[data-rmd]').forEach(x => x.onclick = () => { draft.splice(x.dataset.rmd,1); edit(); drawLines(); });
+    }
+    get('recipe-add').onclick = () => { if (!data.materials.length) { get('recipe-status').textContent = 'استورد الخامات في مخزن المواد الخام أولاً.'; return; } draft.push({ id:'',qty:'' }); edit(); drawLines(); };
+    get('recipe-save').onclick = async () => {
+      const button = get('recipe-save'), msg = get('recipe-status'); button.disabled = true; const sent = JSON.stringify(draft);
+      try { const x = await api('rmRecipeSave',{ product_id:pid, lines: JSON.parse(sent) }); data = { ...x, materials: data.materials }; dirty = sent !== JSON.stringify(draft); msg.textContent = dirty ? 'اتحفظت النسخة السابقة. احفظ تغييراتك الجديدة.' : 'اتحفظت الريسيبي.'; result.textContent = ''; refreshBasis(); }
+      catch(e) { msg.textContent = e.message; } finally { button.disabled = false; }
+    };
+    let run = 0;
+    get('recipe-anchor').onchange = () => { run++; amountLabel(); result.textContent = ''; };
+    get('recipe-amount').oninput = () => { run++; result.textContent = ''; };
+    get('recipe-calc').onsubmit = async e => {
+      e.preventDefault(); if (dirty) return;
+      const current = ++run, anchor_id = get('recipe-anchor').value, qty = get('recipe-amount').value;
+      result.textContent = 'جارٍ فحص الأرصدة…';
+      try {
+        const x = await api('rmRecipeCalc',{ product_id:pid, anchor_id, qty });
+        if (current !== run || dirty) return;
+        get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(x.cost) + ' ج.م';
+        const short = x.lines.filter(l => l.short > 0).length;
+        result.innerHTML = `<div class="rm-calc-result"><p><strong>${short ? rmNum(short) + ' خامة ناقصة' : 'الرصيد يكفي لكل الخامات'}</strong>${' · ما يعادل ' + rmNum(x.factor) + ' وحدة من الصنف'}</p>${x.lines.map(l => `<div class="rm-result-line"><div class="rm-title"><strong>${esc(l.name)}</strong><span class="badge ${l.short ? 'bad' : 'ok'}">${l.short ? 'ناقص ' + rmNum(l.short) + ' ' + esc(l.unit) : 'يكفي'}</span></div><div class="muted">المطلوب ${rmNum(l.need)} ${esc(l.unit)} · المتاح ${rmNum(l.stock)} ${esc(l.unit)}</div></div>`).join('')}</div>`;
+      } catch(e) { if (current === run) result.textContent = e.message; }
+    };
+    drawLines(); refreshBasis();
+  } catch(e) { body.textContent = e.message; body.className = 'card rm-error'; }
 };
 
 /* ---------- تسجيل الـ Service Worker (تثبيت + عمل بدون إنترنت) ---------- */
