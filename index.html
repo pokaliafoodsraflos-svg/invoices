@@ -444,6 +444,8 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .ppr-stats span{font-size:12px;color:var(--muted)}
 .ppr-short{padding:10px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
 .ppr-mix{margin-top:12px}
+@media(max-width:600px){#prod-form .ppr-size{grid-template-columns:minmax(0,1fr) minmax(68px,.43fr) auto}}
+.pp-pack{border-block-start:1px solid var(--border);margin-block-start:14px;padding-block-start:10px}.pp-pack h3{margin-block-end:6px}
 .ppr-amount{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,.55fr);gap:8px}
 #ppr-size-field[hidden]{display:none}
 .ppr-size{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:end;margin-bottom:10px}
@@ -1495,7 +1497,7 @@ const Mock = {
       }
       case "bootstrap": {
         return ok({
-          settings: db.settings, customers: db.customers, products: db.products,
+          settings: db.settings, customers: db.customers, products: ppWithCredits_(db.products,db.stock),
           branches: db.branches, prices: db.prices,
           invoices: db.invoices.slice(0, 300).map(i => Object.assign({}, i)),
           payments: db.payments.slice(0, 500),
@@ -1574,7 +1576,11 @@ const Mock = {
         this.save(); return ok({ customer: c });
       }
       case "saveProduct": {
-        const pr = p.product || {};
+        const pr = {...(p.product || {})};
+        const credit=ppProductionCredits_(db.stock)[pr.id]||0, old=db.products.find(x=>x.id===pr.id);
+        delete pr.packaging_json;
+        if(old&&pr.stock!==undefined&&pr.stock!==null){if(pr.stock_expected!==undefined&&num(pr.stock_expected)!==round2(num(old.stock)+credit))err('رصيد الصنف اتغيّر. حدّث البيانات وراجع الرصيد قبل تعديله.');pr.stock=round2(num(pr.stock)-credit);}
+        delete pr.stock_expected;
         if (pr.unit_weight_g != null) pr.unit_weight_g = ppWeight_(pr.unit_weight_g);
         if (!pr.name) err("اسم الصنف مطلوب");
         if (!pr.code) err("كود الصنف مطلوب");
@@ -1582,7 +1588,7 @@ const Mock = {
         if (dup) err("كود الصنف مستخدم بالفعل");
         if (pr.id && db.products.find(x => x.id === pr.id)) Object.assign(db.products.find(x => x.id === pr.id), pr);
         else { pr.id = uid("prod"); db.products.push(pr); }
-        this.save(); return ok({ product: pr });
+        this.save(); return ok({ product: {...(old||pr),stock:round2(num((old||pr).stock)+credit)} });
       }
       case "saveBranch": {
         const b = p.branch || {};
@@ -1620,7 +1626,7 @@ const Mock = {
           count: list.filter(i => i.doc_type !== "credit_note").length,
           topProducts: Object.values(tp).sort((a, b) => b.total - a.total).slice(0, 5),
           topCustomers: Object.values(tc).sort((a, b) => b.total - a.total).slice(0, 5),
-          lowStock: db.products.filter(x => num(x.stock) <= num(x.min_stock)).sort((a, b) => a.stock - b.stock).slice(0, 8),
+          lowStock: ppWithCredits_(db.products,db.stock).filter(x => num(x.stock) <= num(x.min_stock)).sort((a, b) => a.stock - b.stock).slice(0, 8),
           monthly: Object.keys(monthly).sort().slice(-6).map(k => ({ month: k, total: round2(monthly[k]) })),
           recent: db.invoices.filter(i => i.status !== "void").slice(0, 6).map(i => ({ id: i.id, invoice_no: i.invoice_no, date: i.date, customer: this.cust(i.customer_id).name, total: i.total, status: i.status, doc_type: i.doc_type }))
         });
@@ -1859,6 +1865,14 @@ const Mock = {
         return ok({ from: p.from || "2026-01-01", to: new Date().toISOString().slice(0, 10), requests: 1, eta_docs: written + already + 2, written: written, already: already, conflict: 0, no_link: 2, not_in_sheet: 0, failed_windows: 0 });
       }
       /* ---- النظام الفرعي (وضع تجريبي) ---- */
+      case "ppProductionPost": {
+        if (recipeDemoConfig && recipeDemoConfig.grant !== p.__recipe_grant) recipeDemoLocked();
+        db.rawMoves ||= [];db.rawMaterials ||= [];
+        const x=ppProductionPost_(p,{allMoves:()=>db.rawMoves.concat(db.stock),materials:()=>db.rawMaterials,products:()=>db.products,
+          move:(m,id,dir,qty,ref_type,ref_no)=>({id,date:todayISO(),product_id:m.id,code:m.code,name:m.name,type:dir,qty,ref_type,ref_no,asset_type:dir==='out'?RM_TAG:'',created_at:new Date().toISOString()}),
+          append:rows=>(p.side==='out'?db.rawMoves:db.stock).push(...rows)});
+        this.save();return ok(x);
+      }
       case "ppPlan": case "ppReverse": {
         if (recipeDemoConfig && recipeDemoConfig.grant !== p.__recipe_grant) recipeDemoLocked();
         const raw = rmBalances_(db.rawMaterials || [], db.rawMoves || []);
@@ -1869,8 +1883,8 @@ const Mock = {
         return ok(ppImportProducts_(p,{products:()=>db.products,save:pr=>this.handle('saveProduct',{product:pr})}));
       }
       case "rmPinStatus": case "rmPinUnlock": case "rmPinSet": case "rmPinChange": return recipeDemoAuth(action, p);
-      case "rmList": case "rmImport": case "rmMove":
-      case "rmRecipeGet": case "rmRecipeSave": case "rmRecipeCalc": case "rmRecipeFamilyImport": return rmDemo(action, p, this);
+      case "rmList": case "rmImport": case "rmMove": case "rmPackagingCreate": case "rmPackagingThreshold":
+      case "rmRecipeGet": case "rmRecipeSave": case "rmRecipeCalc": case "rmRecipeFamilyImport": case "rmRecipePackagingSave": return rmDemo(action, p, this);
       case "subSetup": return ok({ created: [], added: [], setup: { ok: true, missing: [], message: "" } });
       case "subList": {
         const invs = (db.subInvoices || []).slice()
@@ -2037,7 +2051,7 @@ const Mock = {
 function authHeaders() { return { "Content-Type": "text/plain;charset=utf-8" }; }
 
 async function api(action, payload = {}) {
-  const recipeActions = ['rmPinStatus','rmPinChange','rmRecipeGet','rmRecipeSave','rmRecipeCalc','rmRecipeFamilyImport','ppPlan','ppReverse','backup'];
+  const recipeActions = ['rmPinStatus','rmPinChange','rmRecipeGet','rmRecipeSave','rmRecipeCalc','rmRecipeFamilyImport','rmRecipePackagingSave','ppPlan','ppReverse','ppProductionPost','backup'];
   if (recipeActions.includes(action)) payload = { ...payload, __recipe_grant: recipeGrantForRequest() };
   if (IS_DEMO) {
     await new Promise(r => setTimeout(r, 60));
@@ -4196,8 +4210,11 @@ VIEWS.products = async function (view) {
         name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
         unit_code: $("#pr-unit").value.trim() || "EA", vat_rate: num($("#pr-vat").value),
         price: num($("#pr-price").value), cost: num($("#pr-cost").value),
-        stock: num($("#pr-stock").value), min_stock: num($("#pr-min").value), active: p.active || "1"
+        min_stock: num($("#pr-min").value), active: p.active || "1"
       }) };
+      delete payload.product.stock;
+      const newStock=num($('#pr-stock').value);
+      if(!id||newStock!==num(p.stock)){payload.product.stock=newStock;if(id)payload.product.stock_expected=num(p.stock);}
       if (!payload.product.name || !payload.product.code) return toast("الاسم والكود مطلوبان", "err");
       try {
         const w = ppWeight_($('#pr-weight').value);
@@ -6181,6 +6198,61 @@ function rmDecimal_(v, label, min) {
   return n;
 }
 function rmFixed_(n) { return Math.round(n * 1000000) / 1000000; }
+function rmPackCount_(v,label,min) {
+  var n=rmDecimal_(v,label,min);
+  if(!Number.isSafeInteger(n)) throw new Error(label+': اكتب عدداً صحيحاً من القطع.');
+  return n;
+}
+function rmIsPackaging_(m) { return m && m.kind==='packaging'; }
+function rmPackagingCreate_(p,db) {
+  var kind=rmText_(p.pack_type);
+  if(kind!=='bag' && kind!=='box') throw new Error('اختار كيس أو علبة.');
+  var cells=[p.code,p.name,'قطعة',rmPackCount_(p.opening_qty,'رصيد أول المدة',0),0,rmPackCount_(p.min_stock,'حد إعادة الطلب',0)];
+  var r=rmImportCore_([{cells:cells,pack_type:kind}],db);
+  if (r.errors.length) throw new Error(r.errors[0].message);
+  return r;
+}
+function rmPackagingThreshold_(p,db) {
+  var item=db.materials().find(function(m){return m.id===p.id;});
+  if(!rmIsPackaging_(item)) throw new Error('صنف التعبئة غير موجود.');
+  var n=rmPackCount_(p.min_stock,'حد إعادة الطلب',0);
+  db.updateMaterial(item.id,{min_stock:n});return {min_stock:n};
+}
+function ppPackParse_(p,materials) {
+  if(!Array.isArray(p)||p.length>2) throw new Error('اختار كيس وعلبة كحد أقصى لكل صنف.');
+  var seen=Object.create(null);
+  return p.map(function(r){
+    var m=materials.find(function(x){return x.id===r.id && rmIsPackaging_(x);});
+    if(!m || seen[m.pack_type] || (m.pack_type!=='bag'&&m.pack_type!=='box')) throw new Error('اختار صنف تعبئة صالح بدون تكرار النوع.');
+    seen[m.pack_type]=1;
+    return {id:m.id,per:m.pack_type==='bag'?1:rmPackCount_(r.per,'عدد الوحدات في قطعة التعبئة',1)};
+  });
+}
+function ppPackLinks_(product,materials) {
+  try {var lines=JSON.parse(product.packaging_json||'[]');return {lines:ppPackParse_(lines,materials),invalid:false};}
+  catch(e){return {lines:[],invalid:true};}
+}
+function ppPackaging_(runs,materials) {
+  var items=Object.create(null), used=Object.create(null), missing=[], sizes=[];
+  materials.forEach(function(m){if(rmIsPackaging_(m))items[m.id]=m;});
+  runs.forEach(function(run){
+    if(!run.bags) return;
+    var label=run.product?run.product.name:'', pack=run.product?ppPackLinks_(run.product,materials):{lines:[]};
+    if(!pack.lines.length) missing.push({name:label,grams:run.grams,bags:run.bags,invalid:!!pack.invalid});
+    var lines=pack.lines.map(function(row){
+      var m=items[row.id], n=Math.ceil(run.bags/row.per);
+      used[row.id]=(used[row.id]||0)+n;
+      return {id:m.id,name:m.name,pack_type:m.pack_type,required:n,per:row.per};
+    });
+    sizes.push({name:label,grams:run.grams,bags:run.bags,lines:lines});
+  });
+  return {items:Object.keys(used).map(function(id){var m=items[id], stock=Math.max(0,m.stock);return {id:id,name:m.name,pack_type:m.pack_type,stock:stock,required:used[id],short:Math.max(0,used[id]-stock)};}),missing:missing,sizes:sizes};
+}
+function ppPackagingCapacity_(product,materials,max){
+  var pack=ppPackLinks_(product,materials), caps=pack.lines.map(function(r){var m=materials.find(function(m){return m.id===r.id;});return {name:m.name,max:Math.floor(Math.max(0,m.stock))*r.per};});
+  return {items:caps,configured:!!caps.length,max:caps.length?Math.min.apply(null,[max].concat(caps.map(function(c){return c.max;}))):null};
+}
+
 function rmValidate_(cells) {
   if (!Array.isArray(cells) || cells.length !== 6) throw new Error('بيانات الخامة ناقصة');
   var txt = cells.slice(0, 3).map(rmText_);
@@ -6191,9 +6263,10 @@ function rmValidate_(cells) {
   return { code: txt[0], name: txt[1], unit_code: txt[2], opening_qty: rmDecimal_(cells[3], RM_HEADERS[3], 0), cost: rmDecimal_(cells[4], RM_HEADERS[4], 0), min_stock: rmDecimal_(cells[5], RM_HEADERS[5], 0) };
 }
 function rmBalances_(materials, moves) {
-  var by = Object.create(null);
+  var by = Object.create(null), openings=Object.create(null);
+  moves.forEach(function(m){if(m.id===m.product_id+'-opening')openings[m.product_id]=1;});
   moves.forEach(function (m) { by[m.product_id] = (by[m.product_id] || 0) + Math.round(Number(m.qty) * 1000000) * (m.type === 'out' ? -1 : 1); });
-  return materials.map(function (m) { return Object.assign({}, m, { stock: (by[m.id] || 0) / 1000000, cost: Number(m.cost), min_stock: Number(m.min_stock), opening_qty: Number(m.opening_qty) }); });
+  return materials.map(function (m) { return Object.assign({}, m, { stock: (by[m.id] || 0) / 1000000, opening_recorded:!!openings[m.id], cost: Number(m.cost), min_stock: Number(m.min_stock), opening_qty: Number(m.opening_qty) }); });
 }
 function rmImportCore_(rows, db) {
   if (!Array.isArray(rows) || !rows.length || rows.length > 1000) throw new Error('اختر ملفاً يحتوي على 1 إلى 1000 صف بيانات');
@@ -6202,10 +6275,10 @@ function rmImportCore_(rows, db) {
   db.moves().forEach(function (m) { moveIds[m.id] = true; });
   rows.forEach(function (r, i) {
     var m;
-    try { if (r.error) throw new Error('الخانات لازم تكون قيم ثابتة، مش صيغ أو أخطاء إكسل'); m = rmValidate_(r.cells); }
+    try { if (r.error) throw new Error('الخانات لازم تكون قيم ثابتة، مش صيغ أو أخطاء إكسل'); m = rmValidate_(r.cells); if(r.pack_type==='bag'||r.pack_type==='box'){if(m.unit_code!=='قطعة')throw new Error('مواد التعبئة تُسجل بالقطعة.'); rmPackCount_(m.opening_qty,'رصيد أول المدة',0);rmPackCount_(m.min_stock,'حد إعادة الطلب',0);m.kind='packaging';m.pack_type=r.pack_type;} }
     catch (e) { report.errors.push({ row: Number(r.row) || i + 2, message: e.message }); return; }
     var k = m.code.toUpperCase(), old = catalog[k];
-    if (old && ['code','name','unit_code','opening_qty','cost','min_stock'].some(function (f) { return String(old[f]) !== String(m[f]); })) {
+    if (old && (rmIsPackaging_(old)!==!!m.kind || (m.kind&&old.pack_type!==m.pack_type) || ['code','name','unit_code','opening_qty','cost','min_stock'].some(function (f) { return String(old[f]) !== String(m[f]); }))) {
       report.errors.push({ row: Number(r.row) || i + 2, message: 'كود الخامة موجود ببيانات مختلفة. الاستيراد لم يغيّر الخامة أو رصيدها.' }); return;
     }
     if (!old) { m.id = 'RAW-' + db.id(); db.put(m); catalog[k] = m; report.added++; }
@@ -6231,6 +6304,7 @@ function rmMoveCore_(p, db) {
   }
   var m = rmBalances_(db.materials(), moves).find(function (m) { return m.id === p.id; });
   if (!m) throw new Error('الخامة غير موجودة');
+  if (rmIsPackaging_(m)) rmPackCount_(p.qty,'كمية التعبئة',1);
   if (!moves.some(function (r) { return r.id === m.id + '-opening'; }) && m.opening_qty > 0) throw new Error('أعد استيراد الخامة لتسجيل رصيد أول المدة قبل تسجيل الحركات');
   if (dir === 'out' && qty > m.stock) throw new Error('الكمية أكبر من الرصيد المتاح');
   db.append([db.movement(m, mid, dir, qty, 'حركة خامات يدوية', note)]);
@@ -6239,7 +6313,7 @@ function rmMoveCore_(p, db) {
 function rmRecipeCore_(action, p, db) {
   var pid = rmText_(p.product_id), product = db.product(pid);
   if (!product) throw new Error('الصنف النهائي غير موجود');
-  var materials = rmBalances_(db.materials(), db.moves()), map = Object.create(null), used = Object.create(null);
+  var allMaterials = rmBalances_(db.materials(), db.moves()), materials=allMaterials.filter(function(m){return !rmIsPackaging_(m);}), map = Object.create(null), used = Object.create(null);
   materials.forEach(function (m) { map[m.id] = m; });
   function parse(lines) {
     if (!Array.isArray(lines) || lines.length > 100) throw new Error('الريسيبي تقبل حتى 100 خامة');
@@ -6252,6 +6326,7 @@ function rmRecipeCore_(action, p, db) {
   }
   var lines = db.getRecipe(pid);
   if (action === 'rmRecipeSave') { lines = parse(p.lines); db.setRecipe(pid, lines); }
+  if (action === 'rmRecipePackagingSave') { product.packaging_json=JSON.stringify(ppPackParse_(p.packaging,allMaterials));db.setPackaging(pid,product.packaging_json); }
   var factor = null;
   if (action === 'rmRecipeCalc') {
     if (!lines.length) throw new Error('احفظ الريسيبي قبل الحساب');
@@ -6270,7 +6345,8 @@ function rmRecipeCore_(action, p, db) {
     var need = factor === null ? null : rmFixed_(l.qty * factor);
     return { id: l.id, qty: l.qty, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : rmFixed_(Math.max(0, need - m.stock)) };
   });
-  return { lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
+  var pack=ppPackLinks_(product,allMaterials);
+  return { packaging:pack.lines, packaging_invalid:pack.invalid, packaging_stock:action==='rmRecipeGet'?allMaterials.filter(rmIsPackaging_):undefined, packaging_usage:factor!==null?ppPackaging_([{product:product,grams:product.unit_weight_g,bags:Math.floor(factor)}],allMaterials):undefined, lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
 }
 
 const RM_TEMPLATE_XLSX = 'UEsDBAoAAAAIADCRjF0dLC4uYwEAAG8FAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbK2Uy07DMBBF93xF5G2VuGWBEGraBYUlVKJ8gLEnjVW/5HFff88kfQihkgi1m1jJzL3n+hGPpztrsg1E1N6VbFQMWQZOeqXdsmSfi9f8kWWYhFPCeAcl2wOy6eRuvNgHwIzEDktWpxSeOEdZgxVY+ACOKpWPViR6jUsehFyJJfD74fCBS+8SuJSnxoNNxjOoxNqk7GVHnw9BIhhk2fOhsWGVTIRgtBSJ6nzj1C9KfiQUpGx7sNYBB9TA+EVCU/kbcNS908pErSCbi5jehKUuvjN86+Pqy/tV0W1yIaWvKi1Bebm2JCkwRBAKa4BkTdGOhRXaDfr5bTPydhjdOMjZvydHov2Gw/P6CK1NDxDT3gDeetlb0z5yLSKojxTpx7h5gJ/eHUd2cyWV9LMotkTpmKj0tmnGW5+pk2/XOpN0Hn1AChHh//zTFdCo80BGEJPu3tkzkayvnjA0W6VAXWDz9r6cfANQSwMECgAAAAAAMJGMXQAAAAAAAAAAAAAAAAYAAABfcmVscy9QSwMECgAAAAgAMJGMXfKfSdrpAAAASwIAAAsAAABfcmVscy8ucmVsc62SwU7DMAxA73xF5PuabkgIoaW7IKTdJjQ+wCRuG7WNo8SD7u+JkEAMjWkHjnHs52fL6808jeqNUvYcDCyrGhQFy86HzsDL/mlxDyoLBocjBzJwpAyb5mb9TCNKqcm9j1kVSMgGepH4oHW2PU2YK44Uyk/LaUIpz9TpiHbAjvSqru90+smA5oSpts5A2rolqP0x0jVsbltv6ZHtYaIgZ1r8yihkTB2JgXnU75yGV+ahKlDQ511W17v8PaeeSNChoLacaBFTqU7iy1q/dRzbXQnnz4xLQrf/uRyahYIjd1kJY/wy0ic30HwAUEsDBAoAAAAAADCRjF0AAAAAAAAAAAAAAAADAAAAeGwvUEsDBAoAAAAAADCRjF0AAAAAAAAAAAAAAAAJAAAAeGwvX3JlbHMvUEsDBAoAAAAIADCRjF2EJLFW6QAAALkCAAAaAAAAeGwvX3JlbHMvd29ya2Jvb2sueG1sLnJlbHOtksFqwzAQRO/9CrH3WnZaSimRcymBXFv3A4S0tkxsSWg3bf33VRtIHAihB5/ErNiZx0jrzfc4iE9M1AevoCpKEOhNsL3vFHw02/tnEMTaWz0EjwomJNjUd+s3HDTnHXJ9JJFNPClwzPFFSjIOR01FiOjzTRvSqDnL1MmozV53KFdl+STT3APqC0+xswrSzlYgminif7xD2/YGX4M5jOj5SoQknobMLxqdOmQFR11kH5DX41dLxnPexXP6nzwOq1sMD4tW4HRC+84pP/C8ifn4FszjkjBfIe3JIfIZ5DT6Rc3HqRl58ePqH1BLAwQKAAAAAAAwkYxdAAAAAAAAAAAAAAAADgAAAHhsL3dvcmtzaGVldHMvUEsDBAoAAAAIADCRjF2VyDfqBgMAALQHAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1spVVdb9owFH3fr7D8XgIJgYEIVVeGVqmT0Npuz8a5AatOnNkGSn/9rp0QPlJVSHtpY99zju8911xPbt9ySbagjVBFQnudLiVQcJWKYpXQl+f5zVdKjGVFyqQqIKF7MPR2+mWyU/rVrAEsQYHCJHRtbTkOAsPXkDPTUSUUGMmUzpnFpV4FptTAUk/KZRB2u4MgZ6KglcJYX6OhskxwmCm+yaGwlYgGySymb9aiNAe1nF8jlzP9uilvuMpLlFgKKezei1KS8/HDqlCaLSWW/dbrM37Q9ouWfC64VkZltoNydaLtmkfBKECl6cTvLfR0UrIVPIF9KReaZMI+qwVuYCtoMJ0EDSoVWLBrEtGQJfSuN56HDuEBvwXszMk3cd1ZKvXqFg9pQrGrWqzWKP4ImXXi7twCyP6pxJrdBrGqdMF7kBL1Q0oYt2ILC+bavlTWqtzF/XWwuJVp9Q6FzwEkcNcBUrbAlUgtGiH5b5V/dCzPJXn6fahk7huFrqSQsY20v9TuB7gqMN2YErWxUhTwCFuQGPJFnu7dK+n3fLfG6X4GhuOdSWgcu7O5ksb/JbkovAE5e/P/dyK164SGLlu7l74XhG8M1vSnCvVqgYoa1tSwoUa9K6lRTY0aqqvsKmq/pvY/Sjj8lBrX1Ph46uhK6qCmDo7U4efUoDLad3TGLJtOtNoR7ctzrQxHB1bTXBTEi4QzpTcefNC/bieM8f5yJ3LnwN4/DBjc3U67k2Drjq0R39qI3jnivo0IzxGzCtE/QUTniO9tRP8cMW8j4gYRoCeNMWFtTPRfxoT+uPjkuMGFMW3E8MKYNuLrhTEVYlCZFl94chqMws5FeH4avrQiOLkvbkD+ZHolCkOkH1/dzrAeaPU3zi7/halWw+ewWuP0Be1W6GamlD0sgmbwbkocWyXoJ/GOdxhvo9IC7fRPSkIlPn2GYxy1MPCuMCJnpcBOhqP+aDAMR3gMPqBW8A8CSPU/5S4OIj/cm59GtTy2FhOSsGJ8P9Nsh68v0WOBk1s/pH7OB82DO/0HUEsDBAoAAAAAADCRjF0AAAAAAAAAAAAAAAAUAAAAeGwvd29ya3NoZWV0cy9fcmVscy9QSwMECgAAAAgAMJGMXdV/kR/KAAAAtwEAACMAAAB4bC93b3Jrc2hlZXRzL19yZWxzL3NoZWV0MS54bWwucmVsc62Qy4oCMRBF9/MVofYm3S5EBtNuRHAr+gFFUv1gOg9SsdW/NyIMNriYxSzrXurUoTbbmxvFRImH4DXUsgJB3gQ7+E7D+bRfrEFwRm9xDJ403Ilh23xtjjRiLjvcD5FFgXjW0Occv5Vi05NDliGSL00bksNcxtSpiOYHO1LLqlqp9M6AZsYUB6shHWwN4nSP9Bd2aNvB0C6YiyOfP5xQJrhnxYWJqaOsQcrfsJaFB+qzxvI/NSY37hJey4tnIvaVvfe1nF5Oavbv5gFQSwMECgAAAAgAMJGMXaacZphAAQAA1AEAABAAAAB4bC9jb21tZW50czEueG1sRVDLTsMwELzzFSvfiUMPCKEkVS9ISBzhA6zGbSI1dhUbVI59l/xGDy1FqKpQVfiT9d+wblo4WJ6ZnR3vOmoOih68yNLkWsXsKggZSNXWaa66MXt6vLu8YWCsUKnoaSVj9ioNayYXUVsXhVTWAPUrE7PM2v4t56adyUKYQPelokpHl4WwRMsuN/1SitRkUtqixxtheM0LkSuWROLZZro0Z5C0jlfET/QMyHB69SE39o9AKTsxazUY1Lb7NGYhpVo5IBO12wT3bghuih+4chNwQzfCQwBEpviFn24OJKyp4su4Im3jKtwR2gIu3QJqDde4dRNyE1iTYeVmVNgAJYxc5Q++H1PH3nsMc2O3oBC6ZrgH4hMyD6nrG/CH6Fv95NIPSOrOz1b5/C3pFY0xDyJOW3D/C/VC/LT2P6p/48xM8gtQSwMECgAAAAAAMJGMXQAAAAAAAAAAAAAAAAwAAAB4bC9kcmF3aW5ncy9QSwMECgAAAAgAMJGMXT59qyp0AgAAsgQAABsAAAB4bC9kcmF3aW5ncy92bWxEcmF3aW5nMS52bWyNU11vmzAUfd+vsLxXkgBdutYFqq1Tn/YhbZn2MFWVg53gxvZFtkNJf/2uCUmbqZqGhLk+98PnHl+K695o0knnFdiSZtOUEmlrEMquS/pzcTu5oMQHbgXXYGVJd9LT6+pNEdPwtZ51Jd06y3zdSMP9xKjagYdVmNRgWGc0HePgX3GwWqlajp9DRv8fGbKvpaZVAcw3vJWa72AbSId4KKkUKgw+JQxvT1AieODYMJ1VxewkuSq6/TbsWkmUKOl9n+JzH/I0p6QGcMKrJ9Qiz87TNBlWSrBGi8WHmJaHpqQm0Xun2wfq/aeXdDgiONhI8gDK+rDTWM6oIF3k07FYgKwdF0raMJCBTUlDPKUGa2UdIrmSOrSGDl5QPvJ/yd1naT6nZJ/19qSh8fQWvAo4BIwvPehtkFfEcLdWdqLlKrAsnU/P2nA1YgFahKZzRB6VCA27fD+9wE0j1boJbH45zXD3NFFWyJ5lV53yaqm0CjvWKCGkpWSltK5Bgyupsiv4yOvN2sHWCvL7Ir2LvKJAY4TF4UM8u4sSoGIyGBDImm8DDHLGamQIzl+vNxt1EfBIXim69PXWSRFFfr6Bv9SO8XtvwEFaQn/QzniYCBUvAwWccB3YwIsMRONfdWZMsl/z6fywIm+hukONWBJT1dqyKPh4q+NBVdGzGx2H4ROOLfm2fMCzFgOprxDiQPXsC3TylwrNjdTazyLyA6f0FPlg6wZclSXkPCFpQrJ3CTlLSJ4QNLLzYnYMweDPUG+kqBZuK6Nj3MYq2Nwt6l3dcu0H3xEZ0xZI+yRxAND5HR6rLILRiE3hqBlbpREa7cE89vo829FhdPUHUEsDBAoAAAAIADCRjF1pXDZQFAEAAMoBAAAUAAAAeGwvc2hhcmVkU3RyaW5ncy54bWyFkdFKwzAUhu99ipD7LdUL0ZFmjDGvFEQUvQ1tXAttUptU9NKtlbnX2MWYOouI75LzNqaOIcyhN4GT//v/88Oh3bs0Qbci17GSPt5texgJGagwlkMfX5wftQ4w0obLkCdKCh/fC427bIdqbZCzSu3jyJisQ4gOIpFy3VaZkE65VnnKjRvzIdFZLnioIyFMmpA9z9snKY8lRoEqpPHxIUaFjG8K0V/PjOqYUcNgDBNbIzuH0r65t7ILSgyjpJFXiJ3bD6j+QaB0OUtbb9He7SdMmx0zmED5neMytpHPrk0JD3aB/gxsiizXpWe2hkd42oQGV72T0+NB66x3uSm55S+NtYOcdQRTGP0ixvYVqp9f4o7BvgBQSwMECgAAAAAAMJGMXQAAAAAAAAAAAAAAAAkAAAB4bC90aGVtZS9QSwMECgAAAAgAMJGMXXabMN8hBgAAGR8AABMAAAB4bC90aGVtZS90aGVtZTEueG1s7VlNb9s2GL7vVxC6t/KXUieoU8SO3W5t2iBxO/RIS7TEhhIFkk7i29AeBwwY1g27DNhth2FbgRbYpfs12TpsHdC/sFfWhymbapwm3VAgOTgi9TzvF9/3JWlfv3EcMnRIhKQ86lj1qzULkcjlHo38jnV/OLjStpBUOPIw4xHpWFMirRubH13HGyogIUFAj+QG7liBUvGGbUsXprG8ymMSwbsxFyFWMBS+7Ql8BGJDZjdqtTU7xDSyUIRDkHpvPKYuQcNEpLWJcul9Bh+RkrMZl4l9d6ZT56Ro76A++y+nsscEOsSsY4Eujx8NybGyEMNSwYuOVZv9WTag7TmNqSq6Rh3M/nJqTvEOGilV+KOCWx+01q9tz7U0Mi0GaL/f7/Xrc6kpBLsu+F1fhrcG7Xq3kKzD0meDhl7NqbUWKLqW5jJlvdvtOutlSlOjtJYp7dpaa6tRprQ0imPwpbvV662VKY5GWVumDK6tr7UWKCksYDQ6WCYkqz1ftDlozNktM6MNjHaRIRrO1lIwkxGpyowM8SMuBoBIlx4rGiE1jckYu4Ds4XAkKJ5pwRsEa6+yOVcuzyUKkXQFjVXH+iTGUD5zzJuXP715+Ry9efns5PGLk8e/njx5cvL4FxPzFo58nfn6hy//+e4z9Pfz718//bqCIHXCHz9//vtvX1UglY589c2zP188e/XtF3/9+NSE3xJ4pOOHNCQS3SVHaI+H4J9JBRmJM1KGAaYlCg4AakL2VVBC3p1iZgR2STmGDwS0CyPy5uRRyd79QEwUNSFvB2EJucM563Jh9ul2ok73aRL5FfrFRAfuYXxoVN9bWOX+JIbcpkahvYCUTN1lsPDYJxFRKHnHDwgx8R5SWorvDnUFl3ys0EOKupiaAzOkI2Vm3aIhLNDUaCOseilCOw9QlzOjgm1yWIZChWBmFEpYKZo38UTh0Gw1DpkOvYNVYDR0fyrcUuClgkX3CeOo7xEpjaR7Yloy+TaGNmXOgB02DctQoeiBEXoHc65Dt/lBL8BhbLabRoEO/lgeQMZitMuV2Q5erplkDAuCo+qVf0CJOmOx36d+YE6W5M1EGGuE8HKNTtkYkyjfBMq9PKTRWzs7o9DaLzv7Qmffgu3OWFGL/bwS+IF28W08iXYJVMplE79s4pdN/G0V/j5at9asbf3InkoKqw/wY8rYvpoyckemnV6Cm94AZtPRjFfcGuIAHnOlZaQv8GyABFefUhXsBzgGXfVUjS9z+b5EMZdwZbGqFaRXYwr+zyad4jILeKx2uJfON0u33EJSOvRlSV0zEbK6yua186usp9iVddadCp3OaTptPcBQWwgnX2vU1xqpBZBFmBEvWYxMSL5Y73vl6jV96QLsEdO85mu9+f7i65zRlouLe80Qd9tQeyxaGKKjjrXuNBwLuTjuWGM4hsFjGINMmTQozPyoY7kq83WF2l30fr0i6eo1p9r5sp5YSLWNZZASZ++KL3oizZGG00qCclGeGLvQqrY02/X/3RZ7acHJeExcVTWljfO3fKKI2A+8IzRiE7GHwYNWmnoelbBtNPKBgPRvZVlZLvO8gBa/TsorC7M4wFlBtPWUSAnpoLAjHepG2lU+vLNPzQv1ybn0Kd/5XTgTN73ZswsHBYFRksIdiwsVcGhdcUDdgYCzRaoR7ENQOolpiCVfqyc2k0Ot3aVSsu7oB2qP+khQaJEqEITsqszj0+TVG6VdNxeVt6a51TLOHkbkkLBhUuhrSTAsFOTtJ49KilxaSNtYhCN/8AEck1rvvI/N1bXOtqW29N1D21TWz2/Jaru7prRR4X7DectOtryNx3D1QckH7ABUuEw7Jw/5HmQGKo4SCHL1Sjsr1mJyBLa3dT8TYf/tsatdlQkXfnrV4t+siv+pSs8Tf8cQfufU6NuGmra1i1I6XP5xjo8egQXbcAmbsGxKxjDMnnZF6v6Ie9P8mcm0l2SBKTYIFu2RMaLecbHkC1HOfvWaHxn2Mj1JKApucxVuxtA2poLfWIVfcDbzi2nBn908jTKYpj9lZBkwb7Xz2LHo3FFcyZOKKJrzfPUorrSC7xRFdXxqFPPY2cb8JMdK4F7+ix6kuq0l9+a/UEsDBAoAAAAIADCRjF3G0rlhMgMAALYKAAANAAAAeGwvc3R5bGVzLnhtbNWW246bOhSG7/sUyL1mDAwwSQRUOSFVaqstzVTqrQOGWPUBGWeadGu/+/aBBKKep1XVcoHtZa/P/zJextmLI6PeI5Y9ETwH4U0APMwrURPe5uDtQ+nPgNcrxGtEBcc5OOEevCieZb06UXy/x1h5msD7HOyV6hYQ9tUeM9TfiA5z3dMIyZDSTdnCvpMY1b1xYhRGQZBChggHjrBg1fdAGJLvD51fCdYhRXaEEnWyLOCxavGy5UKiHdVKj2GMKu8YpjI6z2BNn0zCSCVFLxp1o6FQNA2p8Kda53AOUTWSNPZppDCBQeQCLzJ+YCVTvVeJA1d6/S8mzxUva21MY+C5JViLWkcW3Dy3D4BFBgdCkTWCjyATsgl28Z6LD7w0XY5uRhVZJaiQntKqsTFrToMYoSfvEVHjrA02JuwMjOhVtcaPzhBaH47OA9aIkp0kVpCbwb138DyXbHc5KIfnChVdo5aSIDoB2cKERyi9hBcDZygyvQkUlrzUDW+oP5w6HRXX29Vh7LhvjG4lOoVR8v0OvaCkNira9TS+YHW3TJYWM3H9Seg2LePt9otQW+gV2glZ60Se7iVnKjKKG6XdJWn3plSig6ZTKb1Ni6wmqBUcUTPB2WOoaGyFKb032f6uuWIfm8keDcwO5ZeqFjRUHcY1DH9Kc+wJ9u5JWO/YXPhX3vH8h9w91HX09ObAdliWNt2G3LiCDtn4i6lTqeEIjX4I6qwm2SctTRpbS0pazvD5E6Jz09sLST5qR5OBdpcA81NQpDKGSo/ANv/hsfnacvxVyr+wO26fIvx3LvKfpxUOaTw5K65OiovVM8d8Dt4YSXQid3cgVBH+mVNCM+vjeEDYXmX+79ezaEaNG3Sg6uHSmYOx/hrX5MCiy6h/yKNQw6ix/srEGaZmDnxUr3plS+8gSQ7+3a7u5pttGfmzYDXz41uc+PNktfGTeL3abMp5EAXr/yYXjZ+4Zgx3Aw1Z9FSPkkOwg/j70ZaDScPJt+unZU+1z6M0WCZh4Je3QejHKZr5s/Q28cskjDZpvNomZTLRnjzxYhPAMBzFJwtFGKaE42v5D1Or/ki6+ZUg4PlLwPHGWfwPUEsDBAoAAAAAADCRjF0AAAAAAAAAAAAAAAAJAAAAZG9jUHJvcHMvUEsDBAoAAAAIADCRjF3kllbmmwEAADQDAAAQAAAAZG9jUHJvcHMvYXBwLnhtbJ1TQW7bMBC89xUC7zHltAgKg2JQOC1yaFADdtLzllpZRCiSIDeC3XMD9Ce5td+xf1NKhhW5ySkXYXZ2MBwuV+Jy05isxRC1swWbTnKWoVWu1HZdsNvVl7OPLIsEtgTjLBZsi5FdyndiEZzHQBpjlhxsLFhN5GecR1VjA3GS2jZ1KhcaoFSGNXdVpRVeOfXQoCV+nucXHDeEtsTyzA+G7OA4a+mtpqVTXb54t9r65CfFJ++NVkDpkvJGq+Ciqyj7vFFoBB83RTJaonoImrYyF3xciqUCg/NkLCswEQV/JsQ1QjezBegQpWhp1qIiF7Kof6apnbPsB0Ts4hSshaDBEjvIDkWPjY8U5HcX7mONSFHwgezhWDvG+oOc9oIEToV8CJLwacSVJoPxW7WAQK8kno4T9xnYKOPuaf9r/7j/vXva/c26YvcnfR9fBD4e/d9hc9d4sGmifEA3YGGNnXZAX7W9j7d+5a6A8DjyU1IsawhYplcanmQgxHXKHkynn9dg11geNS8b3YLcHX4COb2Y5O/zvN+LIyf4877Lf1BLAwQKAAAACAAwkYxdZVHW318BAADjAgAAEQAAAGRvY1Byb3BzL2NvcmUueG1snVLLbsIwELz3KyLfwQmREI1CkNqKU5EqlapVb669BJfEtuylIX9f50ECKqdKPuzsjMf7cLo6lUXwA9ZJrZYkmoYkAMW1kCpfkrfterIggUOmBCu0giWpwZFVdpdyk3Bt4cVqAxYluMAbKZdwsyR7RJNQ6vgeSuamXqE8udO2ZOihzalh/MByoLMwnNMSkAmGjDaGEzM4kt5S8MHSHG3RGghOoYASFDoaTSM6ahFs6W5eaJkLZSmxNnBTeiYH9cnJQVhV1bSKW6mvP6Ifm+fXttWJVM2oOJAsFTzhFhhqm72pg9KVSulFruFRYgFZm+5DH7nj1zdw7NID8LEAx6006PfUkVcJv44D1JW2wnn2CjWbYgi5tnVHjciDgjnc+HXvJIiHeqz1L5X2s+16ABH4mSTdBM/Me/z4tF2TbBbO5pNo5s82WiThfRLHn03NV/dHw7J/5N+OZ4O+v6t/mf0CUEsDBAoAAAAIADCRjF1vqF2ksAEAAA4DAAAPAAAAeGwvd29ya2Jvb2sueG1sjZLPbhMxEMbvPIWxKm6N12lpYcluVQSVcqkqUbhWjnc2seJ/sr1pcqdS3yQ3eJ3kbZjdzSKiCqkX2+PR/Ob7xp5crY0mKwhROVtQPsooAStdpey8oN/vb04/UBKTsJXQzkJBNxDpVflm8ujCcubckmC9jQVdpORzxqJcgBFx5DxYzNQuGJEwDHMWfQBRxQVAMpqNs+yCGaEs7Ql5eA3D1bWS8MXJxoBNPSSAFgnVx4XycaAZ+RqcEWHZ+FPpjEfETGmVNh2UEiPz6dy6IGYaXa/5+4GMxxdoo2Rw0dVphKiDyBd+ecY47y2Xk1pp+NFPnQjvb4Vpu2hKtIjpa6USVAXFnto9wtFFaPznRmkMPp5lZ5SVf1/iLpAKatHodI+qBjq+6cV5xjkl2DJBuAtqJeQGr9vaTl087KRbp1WbI7ZTtNvuf+6f9s+77e43aYPdL1yfui+RML9SUeGAUFausC5Mq/MWywYuClIWqtbecXTgP6y1NSPUZNPDNY6rNSyF/jYIyWj5TngXP/1HSJ98e3LN85Ob8YT906E8irA7ciXOqN06j5c8G192aocJln8AUEsBAhQACgAAAAgAMJGMXR0sLi5jAQAAbwUAABMAAAAAAAAAAAAAAAAAAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAAKAAAAAAAwkYxdAAAAAAAAAAAAAAAABgAAAAAAAAAAABAAAACUAQAAX3JlbHMvUEsBAhQACgAAAAgAMJGMXfKfSdrpAAAASwIAAAsAAAAAAAAAAAAAAAAAuAEAAF9yZWxzLy5yZWxzUEsBAhQACgAAAAAAMJGMXQAAAAAAAAAAAAAAAAMAAAAAAAAAAAAQAAAAygIAAHhsL1BLAQIUAAoAAAAAADCRjF0AAAAAAAAAAAAAAAAJAAAAAAAAAAAAEAAAAOsCAAB4bC9fcmVscy9QSwECFAAKAAAACAAwkYxdhCSxVukAAAC5AgAAGgAAAAAAAAAAAAAAAAASAwAAeGwvX3JlbHMvd29ya2Jvb2sueG1sLnJlbHNQSwECFAAKAAAAAAAwkYxdAAAAAAAAAAAAAAAADgAAAAAAAAAAABAAAAAzBAAAeGwvd29ya3NoZWV0cy9QSwECFAAKAAAACAAwkYxdlcg36gYDAAC0BwAAGAAAAAAAAAAAAAAAAABfBAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1sUEsBAhQACgAAAAAAMJGMXQAAAAAAAAAAAAAAABQAAAAAAAAAAAAQAAAAmwcAAHhsL3dvcmtzaGVldHMvX3JlbHMvUEsBAhQACgAAAAgAMJGMXdV/kR/KAAAAtwEAACMAAAAAAAAAAAAAAAAAzQcAAHhsL3dvcmtzaGVldHMvX3JlbHMvc2hlZXQxLnhtbC5yZWxzUEsBAhQACgAAAAgAMJGMXaacZphAAQAA1AEAABAAAAAAAAAAAAAAAAAA2AgAAHhsL2NvbW1lbnRzMS54bWxQSwECFAAKAAAAAAAwkYxdAAAAAAAAAAAAAAAADAAAAAAAAAAAABAAAABGCgAAeGwvZHJhd2luZ3MvUEsBAhQACgAAAAgAMJGMXT59qyp0AgAAsgQAABsAAAAAAAAAAAAAAAAAcAoAAHhsL2RyYXdpbmdzL3ZtbERyYXdpbmcxLnZtbFBLAQIUAAoAAAAIADCRjF1pXDZQFAEAAMoBAAAUAAAAAAAAAAAAAAAAAB0NAAB4bC9zaGFyZWRTdHJpbmdzLnhtbFBLAQIUAAoAAAAAADCRjF0AAAAAAAAAAAAAAAAJAAAAAAAAAAAAEAAAAGMOAAB4bC90aGVtZS9QSwECFAAKAAAACAAwkYxddpsw3yEGAAAZHwAAEwAAAAAAAAAAAAAAAACKDgAAeGwvdGhlbWUvdGhlbWUxLnhtbFBLAQIUAAoAAAAIADCRjF3G0rlhMgMAALYKAAANAAAAAAAAAAAAAAAAANwUAAB4bC9zdHlsZXMueG1sUEsBAhQACgAAAAAAMJGMXQAAAAAAAAAAAAAAAAkAAAAAAAAAAAAQAAAAORgAAGRvY1Byb3BzL1BLAQIUAAoAAAAIADCRjF3kllbmmwEAADQDAAAQAAAAAAAAAAAAAAAAAGAYAABkb2NQcm9wcy9hcHAueG1sUEsBAhQACgAAAAgAMJGMXWVR1t9fAQAA4wIAABEAAAAAAAAAAAAAAAAAKRoAAGRvY1Byb3BzL2NvcmUueG1sUEsBAhQACgAAAAgAMJGMXW+oXaSwAQAADgMAAA8AAAAAAAAAAAAAAAAAtxsAAHhsL3dvcmtib29rLnhtbFBLBQYAAAAAFQAVABoFAACUHQAAAAA=';
@@ -6287,6 +6363,8 @@ function rmDemo(action, p, mock) {
   x.rawMaterials ||= []; x.rawMoves ||= []; x.productRecipes ||= {};
   const db = {
     materials: () => x.rawMaterials, moves: () => x.rawMoves,
+    updateMaterial:(id,patch)=>Object.assign(x.rawMaterials.find(m=>m.id===id),patch),
+    setPackaging:(id,json)=>Object.assign(x.products.find(p=>p.id===id),{packaging_json:json}),
     id: () => uid('mat'), put: row => x.rawMaterials.push(row),
     product: id => x.products.find(p => p.id === id),
     getRecipe: id => Object.hasOwn(x.productRecipes, id) ? x.productRecipes[id] : [], setRecipe: (id, lines) => x.productRecipes[id] = lines,
@@ -6298,8 +6376,10 @@ function rmDemo(action, p, mock) {
   if (action === 'rmList') result = { materials: rmBalances_(db.materials(), db.moves()), moves: db.moves().slice().reverse().slice(0,300) };
   else if (action === 'rmImport') result = rmImportCore_(p.rows, db);
   else if (action === 'rmMove') result = rmMoveCore_(p, db);
+  else if (action === 'rmPackagingCreate') result = rmPackagingCreate_(p, db);
+  else if (action === 'rmPackagingThreshold') result = rmPackagingThreshold_(p, db);
   else result = rmRecipeCore_(action, p, db);
-  if (['rmImport','rmMove','rmRecipeSave'].includes(action)) mock.save();
+  if (['rmImport','rmMove','rmRecipeSave','rmRecipePackagingSave','rmPackagingCreate','rmPackagingThreshold'].includes(action)) mock.save();
   return { ok: true, ...result };
 }
 async function rmReadFile(file) {
@@ -6327,10 +6407,10 @@ function rmImportReport(r) {
 }
 function rmMoveForm(m, reload) {
   const id = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + String(Math.random()).slice(2));
-  openSheet(`<div class="sheet-head"><h3>حركة خامة: ${esc(m.name)}</h3><button class="icon-btn" aria-label="إغلاق" data-close>${icon('x')}</button></div>
+  openSheet(`<div class="sheet-head"><h3>حركة ${rmIsPackaging_(m)?'تعبئة':'خامة'}: ${esc(m.name)}</h3><button class="icon-btn" aria-label="إغلاق" data-close>${icon('x')}</button></div>
     <form id="rm-move-form" class="grid"><p class="muted small">الرصيد الحالي: ${rmNum(m.stock)} ${esc(m.unit_code)}</p>
       <label class="field">نوع الحركة<select id="rm-dir" class="select"><option value="in">وارد</option><option value="out">صادر</option></select></label>
-      <label class="field">الكمية (${esc(m.unit_code)})<input id="rm-qty" class="input ltr" inputmode="decimal" required></label>
+      <label class="field">الكمية (${esc(m.unit_code)})<input id="rm-qty" class="input ltr" inputmode="${rmIsPackaging_(m)?'numeric':'decimal'}" required></label>
       <label class="field">ملاحظة اختيارية<input id="rm-note" class="input" maxlength="250"></label>
       <p class="small" style="color:var(--danger)" id="rm-move-msg" role="status"></p><button class="btn btn-primary">تسجيل الحركة</button></form>`);
   $('#rm-move-form').onsubmit = async e => {
@@ -6341,35 +6421,54 @@ function rmMoveForm(m, reload) {
     finally { b.disabled = false; }
   };
 }
+function rmPackagingForm(item,reload){
+  const editing=!!item;
+  openSheet(`<div class="sheet-head"><h3>${editing?'حد إعادة الطلب: '+esc(item.name):'إضافة صنف تعبئة'}</h3><button class="icon-btn" data-close aria-label="إغلاق">${icon('x')}</button></div>
+    <form id="rm-pack-form" class="grid">
+    ${editing?`<p class="small muted">الرصيد الحالي: ${rmNum(item.stock)} قطعة. التنبيه يظهر عند وصول الرصيد لهذا الحد أو أقل، ولا يرسل طلب طباعة.</p>`:`<label class="field">النوع<select id="rm-pack-type" class="select"><option value="bag">كيس</option><option value="box">علبة / كرتونة</option></select></label><label class="field">كود التعبئة<input class="input ltr" id="rm-pack-code" maxlength="80" required></label><label class="field">الاسم<input class="input" id="rm-pack-name" maxlength="200" placeholder="مثال: كيس ماتشا 80 جم" required></label><label class="field">رصيد أول المدة (قطعة)<input class="input ltr" id="rm-pack-opening" inputmode="numeric" value="0" required></label>`}
+    <label class="field">حد إعادة الطلب (قطعة)<input class="input ltr" inputmode="numeric" id="rm-pack-min" value="${esc(editing?item.min_stock:0)}" required></label>
+    <p id="rm-pack-status" role="status" class="small pp-error"></p><button type="submit" class="btn btn-primary">${editing?'حفظ الحد':'إضافة التعبئة'}</button></form>`);
+  $('#rm-pack-form').onsubmit=async e=>{
+    e.preventDefault(); const form=e.currentTarget, btn=form.querySelector('[type=submit]'), value=id=>form.querySelector('#rm-pack-'+id)?.value;
+    btn.disabled=true; form.querySelector('[role=status]').textContent='';
+    try{await api(editing?'rmPackagingThreshold':'rmPackagingCreate',editing?{id:item.id,min_stock:value('min')}:{pack_type:value('type'),code:value('code'),name:value('name'),opening_qty:value('opening'),min_stock:value('min')});if(form.isConnected)closeOverlay();await reload();}
+    catch(err){form.querySelector('[role=status]').textContent=err.message;} finally{btn.disabled=false;}
+  };
+}
+function rmPackLabel(type){return type==='box'?'علبة / كرتونة':'كيس';}
+
 VIEWS.rawmaterials = async function (view) {
-  view.innerHTML = `<section id="rm-panel"><div class="card"><div class="rm-title"><div><h1>مخزن المواد الخام</h1><p class="small muted">أرصدة الخامات وحركاتها، منفصلة عن أصناف البيع.</p></div>
+  view.innerHTML = `<section id="rm-panel"><div class="card"><div class="rm-title"><div><h1>مخزن المواد الخام</h1><p class="small muted">أرصدة الخامات ومواد التعبئة وحركاتها، منفصلة عن أصناف البيع.</p></div>
     <div class="row"><button class="btn btn-ghost" id="rm-template">${icon('download')} نموذج Excel</button><button class="btn btn-primary" id="rm-import">${icon('file')} استيراد Excel</button></div></div>
     <input type="file" id="rm-file" accept=".xlsx" hidden><p class="small muted" style="margin-top:10px">احذف صف المثال قبل الاستيراد. استخدم كوداً ثابتاً لكل خامة.</p></div>
     <div id="rm-error" role="status"></div>
-    <div class="segmented" style="margin:12px 0"><button id="rm-bal" class="active">الأرصدة</button><button id="rm-log">الحركات</button></div>
+    <div class="segmented" style="margin:12px 0"><button id="rm-bal" class="active">الخامات</button><button id="rm-pack">مواد التعبئة</button><button id="rm-log">الحركات</button></div>
     <div id="rm-body" aria-live="polite"><p class="muted">جارٍ التحميل…</p></div></section>`;
   const panel = $('#rm-panel'), body = $('#rm-body'), status = $('#rm-error'), b = $('#rm-import'), file = $('#rm-file');
   let mode = 'balance', data = null, low = false;
   function draw() {
     if (!panel.isConnected || !data) return;
     if (mode === 'moves') {
-      body.innerHTML = data.moves.length ? `<p class="small muted">أحدث ${rmNum(data.moves.length)} حركة للخامات</p><div class="grid cols-2">${data.moves.map(m => `<div class="card tight"><div class="rm-title"><strong>${esc(m.name)}</strong><span class="badge ${m.type === 'out' ? 'warn' : 'ok'}">${m.type === 'out' ? 'صادر' : 'وارد'} ${rmNum(m.qty)} ${esc((data.materials.find(x=>x.id===m.product_id) || {}).unit_code || '')}</span></div><div class="small muted">${esc(fmtDate(m.date))} · ${esc(m.ref_type)}${m.note ? ' · ' + esc(m.note) : ''}</div></div>`).join('')}</div>` : emptyState('stock','لا توجد حركات خامات','تظهر هنا الأرصدة الافتتاحية والحركات اليدوية.');
+      body.innerHTML = data.moves.length ? `<p class="small muted">أحدث ${rmNum(data.moves.length)} حركة للخامات</p><div class="grid cols-2">${data.moves.map(m => `<div class="card tight"><div class="rm-title"><strong>${esc(m.name)}</strong><span class="badge ${m.type === 'out' ? 'warn' : 'ok'}">${m.type === 'out' ? 'صادر' : 'وارد'} ${rmNum(m.qty)} ${esc((data.materials.find(x=>x.id===m.product_id) || {}).unit_code || '')}</span></div><div class="small muted">${esc(fmtDate(m.date))} · ${esc(m.ref_type)}${m.ref_no?' · '+esc(m.ref_no):''}${m.note ? ' · ' + esc(m.note) : ''}</div></div>`).join('')}</div>` : emptyState('stock','لا توجد حركات خامات','تظهر هنا الأرصدة الافتتاحية والحركات اليدوية.');
       return;
     }
-    const all = data.materials, below = m => m.stock <= m.min_stock, rows = all.filter(m => !low || below(m));
-    body.innerHTML = `<div class="rm-overview card tight"><span><strong>${rmNum(all.length)}</strong> خامة</span><span><strong>${rmNum(all.filter(below).length)}</strong> عند الحد أو أقل</span><label class="check"><input type="checkbox" id="rm-low" ${low ? 'checked' : ''}> مخزون منخفض فقط</label></div>
-      ${rows.length ? `<div class="grid cols-2">${rows.map(m => `<article class="card rm-mat"><div class="rm-title"><div><h3>${esc(m.name)}</h3><bdi class="muted small">${esc(m.code)}</bdi></div><span class="badge ${m.stock <= 0 ? 'bad' : below(m) ? 'warn' : 'ok'}">${m.stock <= 0 ? 'نفد' : below(m) ? 'مخزون منخفض' : 'متاح'}</span></div>
-        <div class="rm-stats"><div><span>الرصيد</span><strong>${rmNum(m.stock)} ${esc(m.unit_code)}</strong></div><div><span>الحد الأدنى</span><strong>${rmNum(m.min_stock)}</strong></div><div><span>تكلفة الوحدة</span><strong>${rmNum(m.cost)} ج.م</strong></div></div>
-        <div class="rm-title"><span class="small muted">رصيد أول المدة: ${rmNum(m.opening_qty)}</span><button class="btn btn-sm" data-rm="${esc(m.id)}">${icon('plus')} تسجيل حركة</button></div></article>`).join('')}</div>` : emptyState('stock',low ? 'لا توجد خامات منخفضة' : 'لا توجد خامات بعد',low ? 'ألغِ الفلتر لعرض الكل.' : 'نزّل النموذج واملأه ثم استورد الملف.')}`;
+    const isPack=mode==='packaging', all = data.materials.filter(m=>rmIsPackaging_(m)===isPack), below = m => m.stock <= m.min_stock, rows = all.filter(m => !low || below(m));
+    body.innerHTML = `<div class="rm-overview card tight"><span><strong>${rmNum(all.length)}</strong> ${isPack?'صنف تعبئة':'خامة'}</span><span><strong>${rmNum(all.filter(below).length)}</strong> عند الحد أو أقل</span><label class="check"><input type="checkbox" id="rm-low" ${low ? 'checked' : ''}> ${isPack?'تحتاج إعادة طلب فقط':'مخزون منخفض فقط'}</label></div>
+      ${isPack?`<div class="card rm-title"><p class="small muted">راجع الأكياس والعلب عند حد إعادة الطلب أو أقل قبل طلب الطباعة. لا يُرسل أي طلب تلقائياً.</p><button class="btn btn-primary" id="rm-pack-add">${icon('plus')} إضافة تعبئة</button></div>`:''}
+      ${rows.length ? `<div class="grid cols-2">${rows.map(m => `<article class="card rm-mat"><div class="rm-title"><div><h3>${esc(m.name)}</h3>${isPack?`<span class="small muted">${rmPackLabel(m.pack_type)} · </span>`:''}<bdi class="muted small">${esc(m.code)}</bdi></div><span class="badge ${m.stock <= 0 ? 'bad' : below(m) ? 'warn' : 'ok'}">${m.stock <= 0 ? 'نفد' : below(m) ? (isPack?'راجع إعادة الطلب':'مخزون منخفض') : 'متاح'}</span></div>
+        <div class="rm-stats"><div><span>الرصيد</span><strong>${rmNum(m.stock)} ${esc(m.unit_code)}</strong></div><div><span>${isPack?'حد إعادة الطلب':'الحد الأدنى'}</span><strong>${rmNum(m.min_stock)}</strong></div>${isPack?'':`<div><span>تكلفة الوحدة</span><strong>${rmNum(m.cost)} ج.م</strong></div>`}</div>
+        <div class="rm-title"><span class="small muted">رصيد أول المدة: ${rmNum(m.opening_qty)}</span><div class="row">${isPack?`<button class="btn btn-sm" data-pm="${esc(m.id)}">تعديل الحد</button>`:''}<button class="btn btn-sm" data-rm="${esc(m.id)}">${icon('plus')} تسجيل حركة</button></div></div></article>`).join('')}</div>` : emptyState('stock',isPack?(low?'لا توجد تعبئة عند حد إعادة الطلب':'لا توجد مواد تعبئة بعد'):(low ? 'لا توجد خامات منخفضة' : 'لا توجد خامات بعد'),low ? 'ألغِ الفلتر لعرض الكل.' : isPack?'أضف الأكياس والعلب عشان يظهر رصيدها هنا.':'نزّل النموذج واملأه ثم استورد الملف.')}`;
     panel.querySelector('#rm-low').onchange = e => { low = e.target.checked; draw(); };
+    if(isPack){panel.querySelector('#rm-pack-add').onclick=()=>rmPackagingForm(null,reload);panel.querySelectorAll('[data-pm]').forEach(el=>el.onclick=()=>rmPackagingForm(all.find(m=>m.id===el.dataset.pm),reload));}
     panel.querySelectorAll('[data-rm]').forEach(el => el.onclick = () => rmMoveForm(all.find(m => m.id === el.dataset.rm), reload));
   }
   async function reload() {
     try { data = await api('rmList'); status.textContent = ''; status.className = ''; draw(); }
     catch (e) { status.textContent = e.message; status.className = 'card rm-error'; body.textContent = ''; }
   }
-  $('#rm-bal').onclick = () => { mode = 'balance'; panel.querySelector('#rm-bal').classList.add('active'); panel.querySelector('#rm-log').classList.remove('active'); draw(); };
-  $('#rm-log').onclick = () => { mode = 'moves'; panel.querySelector('#rm-log').classList.add('active'); panel.querySelector('#rm-bal').classList.remove('active'); draw(); };
+  [['rm-bal','balance'],['rm-pack','packaging'],['rm-log','moves']].forEach(([id,key])=>{
+    panel.querySelector('#'+id).onclick=()=>{mode=key;low=false;[['rm-bal','balance'],['rm-pack','packaging'],['rm-log','moves']].forEach(([i,k])=>panel.querySelector('#'+i).classList.toggle('active',k===mode));draw();};
+  });
   $('#rm-template').onclick = rmTemplate;
   b.onclick = () => file.click();
   file.onchange = async () => {
@@ -6419,6 +6518,22 @@ async function ppReadFamilyFile(file) {
   });
 }
 
+function recipePackagingPanel(el,data,pid,handleLocked){
+  const lines=data.packaging||[], stock=data.packaging_stock||[];
+  el.innerHTML=`<h2>تعبئة هذا الصنف والحجم</h2><p class="small muted">الربط للصنف المختار فقط، حتى لو شارك أحجام تانية نفس الريسيبي. اختار كيس أو علبة من مخزن مواد التعبئة. العلبة تتحسب كاملة ولو فيها وحدات أقل من سعتها.</p>
+    ${data.packaging_invalid?'<p class="badge warn">ربط التعبئة يحتاج مراجعة</p>':''}
+    ${stock.length?`<form id="recipe-pack-form" class="grid">${['bag','box'].map(type=>{const rows=stock.filter(x=>x.pack_type===type), match=rows.find(x=>lines.some(l=>l.id===x.id)); return `<div class="grid cols-2"><label class="field">${rmPackLabel(type)}<select class="select" data-pack="${type}"><option value="">غير مربوط</option>${rows.map(m=>`<option value="${esc(m.id)}" ${m===match?'selected':''}>${esc(m.name)} · ${esc(m.code)}</option>`).join('')}</select></label>${type==='box'?`<label class="field">عدد وحدات الصنف في العلبة<input class="input ltr" id="recipe-pack-per" inputmode="numeric" value="${esc(lines.find(l=>l.id===match?.id)?.per||1)}"></label>`:''}</div>`;}).join('')}<div><button class="btn btn-primary">حفظ ربط التعبئة</button></div><p class="small" role="status"></p></form>`:'<p class="small muted">مافيش مواد تعبئة مسجلة. <a href="#/rawmaterials">افتح مخزن المواد الخام لإضافتها.</a></p>'}`;
+  const form=el.querySelector('form');if(!form)return;
+  const box=form.querySelector('[data-pack=box]'), per=form.querySelector('#recipe-pack-per');
+  const sync=()=>{per.disabled=!box.value;}; box.onchange=sync;sync();
+  form.onsubmit=async e=>{
+    e.preventDefault(); const b=form.querySelector('button'), msg=form.querySelector('[role=status]'); b.disabled=true;msg.textContent='';
+    const packaging=[...form.querySelectorAll('[data-pack]')].filter(x=>x.value).map(x=>({id:x.value,per:x.dataset.pack==='bag'?1:per.value}));
+    try{await api('rmRecipePackagingSave',{product_id:pid,packaging});msg.textContent='تم حفظ ربط التعبئة لهذا الصنف.';}
+    catch(err){if(!handleLocked(err))msg.textContent=err.message;}finally{b.disabled=false;}
+  };
+}
+
 async function recipeViewUnlocked(view, route, configured, rerender) {
   const products = state.products;
   const pid = route.q.product || '';
@@ -6455,7 +6570,8 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
       <div class="card"><h2>حاسبة تحضير الدفعة</h2><p class="small muted">اختر أي خامة وأدخل كميتها. باقي الكميات تتغير بنفس النسبة. أو احسب بعدد وحدات الصنف النهائي.</p>
       <form class="grid" id="recipe-calc"><label class="field">الحساب على أساس<select class="select" id="recipe-anchor"></select></label>
       <label class="field"><span id="recipe-amount-label">الكمية</span><input class="input" id="recipe-amount" dir="ltr" inputmode="decimal" placeholder="مثال: 10" required></label>
-      <button class="btn btn-ghost" id="recipe-calc-btn">احسب الاحتياج والنقص</button></form><div id="recipe-result" class="small" aria-live="polite"></div></div></div>`;
+      <button class="btn btn-ghost" id="recipe-calc-btn">احسب الاحتياج والنقص</button></form><div id="recipe-result" class="small" aria-live="polite"></div></div></div><div class="card" id="recipe-packaging"></div>`;
+    recipePackagingPanel(panel.querySelector('#recipe-packaging'),data,pid,handleLocked);
     const get = id => panel.querySelector('#' + id), result = get('recipe-result');
     function calcButton() { get('recipe-calc-btn').disabled = dirty || !data.lines.length; }
     function refreshBasis() {
@@ -6491,6 +6607,7 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
         get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(x.cost) + ' ج.م';
         const short = x.lines.filter(l => l.short > 0).length;
         result.innerHTML = `<div class="rm-calc-result"><p><strong>${short ? rmNum(short) + ' خامة ناقصة' : 'الرصيد يكفي لكل الخامات'}</strong>${' · ما يعادل ' + rmNum(x.factor) + ' وحدة من الصنف'}</p>${x.lines.map(l => `<div class="rm-result-line"><div class="rm-title"><strong>${esc(l.name)}</strong><span class="badge ${l.short ? 'bad' : 'ok'}">${l.short ? 'ناقص ' + rmNum(l.short) + ' ' + esc(l.unit) : 'يكفي'}</span></div><div class="muted">المطلوب ${rmNum(l.need)} ${esc(l.unit)} · المتاح ${rmNum(l.stock)} ${esc(l.unit)}</div></div>`).join('')}</div>`;
+        result.insertAdjacentHTML('beforeend',ppPackageView(x.packaging_usage));
       } catch(e) { if (!handleLocked(e) && current === run) result.textContent = e.message; }
     };
     drawLines(); refreshBasis();
@@ -6683,10 +6800,55 @@ function ppFamilyImportCore_(p,db) {
 }
 
 function ppMicro_(n) { return Math.round(Number(n) * 1000000); }
+var PP_PROD_OUT_='استهلاك إنتاج فعلي', PP_PROD_IN_='استلام إنتاج فعلي';
+function ppProductionPost_(p, db){
+  var side=p.side, ref=rmText_(p.batch_ref).toUpperCase();
+  if(side!=='out'&&side!=='in') throw new Error('اختار نوع الحركة.');
+  if(!/^[A-Z0-9][A-Z0-9_-]{3,39}$/.test(ref)) throw new Error('مرجع الدفعة لازم يكون 4 إلى 40 حرفاً أو رقماً بالإنجليزي، ويمكن استخدام - و _.');
+  if(!Array.isArray(p.lines)||!p.lines.length||p.lines.length>100) throw new Error('أضف من بند واحد إلى 100 بند.');
+  var type=side==='out'?PP_PROD_OUT_:PP_PROD_IN_, seen=Object.create(null);
+  var list=p.lines.map(function(l){
+    var id=rmText_(l.id), qty=rmDecimal_(l.qty,'الكمية الفعلية',0.000001);
+    if(!id || seen[id]) throw new Error('اختار بنداً موجوداً من غير تكرار.');
+    seen[id]=true; return {id:id,qty:qty};
+  }).sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0;});
+  var allMoves=db.allMoves(), past=allMoves.filter(function(m){return m.ref_type===type && m.ref_no===ref;});
+  if(past.length){
+    var same=past.length===list.length&&list.every(function(l){return past.some(function(m){return m.product_id===l.id && Number(m.qty)===l.qty;});});
+    if(!same)throw new Error('تم تسجيل هذا الجانب من الدفعة بالفعل بكميات مختلفة. راجع سجل الحركات.');
+    return {duplicate:true,batch_ref:ref,side:side,count:past.length};
+  }
+  var items=Object.create(null);
+  if(side==='out') rmBalances_(db.materials(),allMoves.filter(function(m){return m.asset_type===RM_TAG;})).forEach(function(m){items[m.id]=m;});
+  else db.products().forEach(function(x){if(String(x.active)!=='0'&&x.unit_weight_g&&ppWeight_(x.unit_weight_g))items[x.id]=x;});
+  var rows=list.map(function(l,i){
+    var m=items[l.id];
+    if(!m)throw new Error('فيه بند مش متاح للحركة. راجع الصنف أو الخامة.');
+    if(side==='in'||rmIsPackaging_(m))rmPackCount_(l.qty,'عدد القطع الفعلي',1);
+    if(side==='out'){
+      if(m.opening_qty>0&&!m.opening_recorded) throw new Error('رصيد أول المدة غير مسجل: '+m.name);
+      if(l.qty>m.stock) throw new Error('الرصيد لا يكفي للصرف الفعلي: '+m.name);
+    }
+    return db.move(m,'PRODUCTION-'+side+'-'+ref+'-'+(i+1),side,l.qty,type,ref);
+  });
+  db.append(rows);
+  return {duplicate:false,batch_ref:ref,side:side,count:rows.length};
+}
+function ppProductionCredits_(moves) {
+  var sums=Object.create(null);
+  moves.forEach(function(m){if(m.ref_type===PP_PROD_IN_&&m.type==='in')sums[m.product_id]=(sums[m.product_id]||0)+Number(m.qty);});
+  return sums;
+}
+function ppWithCredits_(products,moves) {
+  var sums=ppProductionCredits_(moves);
+  return products.map(function(p){return sums[p.id]?Object.assign({},p,{stock:Math.round((Number(p.stock||0)+sums[p.id])*100)/100}):p;});
+}
+
 function ppPlan_(p, materials, products, getLines) {
   var mats = Object.create(null), budget = Object.create(null), chosen = Object.create(null), mix = Object.create(null), eligible = Object.create(null);
   if (p.limits !== undefined && (!Array.isArray(p.limits) || p.limits.length > 100)) throw new Error('اختر حتى 100 خامة');
   if (p.mix !== undefined && (!Array.isArray(p.mix) || p.mix.length > 500)) throw new Error('اختر حتى 500 صنف للخلطة');
+  var allMaterials=materials; materials=materials.filter(function(m){return !rmIsPackaging_(m);});
   materials.forEach(function (m) { mats[m.id] = m; budget[m.id] = ppMicro_(Math.max(0, m.stock)); });
   (p.limits || []).forEach(function (l) {
     var m = mats[l.id];
@@ -6715,16 +6877,18 @@ function ppPlan_(p, materials, products, getLines) {
     var ids = Object.keys(uses), maximum = Math.min.apply(null, ids.map(function (id) { return Math.floor(budget[id] / uses[id]); }));
     var row = { id: pr.id, name: pr.name, code: pr.code, weight: w, max: maximum, uses_selected: ids.some(function(id) { return chosen[id]; }),
       binding: ids.filter(function(id) { return Math.floor(budget[id] / uses[id]) === maximum; }).map(function(id) {return mats[id].name; }),
+      packaging:ppPackagingCapacity_(pr,allMaterials,maximum),
       ingredients: ids.map(function(id) { return {name:mats[id].name, unit:mats[id].unit_code, qty:uses[id]/1000000}; }) };
     if (family) { row.family=family.name; row.family_id=family.default_size.id; row.default_size=pr.id===family.default_size.id; }
     eligible[pr.id] = { row:row, uses:uses }; options.push(row);
   });
-  var consumed = Object.create(null), totalUnits = 0, totalWeight = 0, breakdown = [];
+  var consumed = Object.create(null), totalUnits = 0, totalWeight = 0, breakdown = [], packRuns=[];
   (p.mix || []).forEach(function (r) {
     if (!eligible[r.id] || Object.prototype.hasOwnProperty.call(mix,r.id)) throw new Error('الخلطة فيها صنف غير متاح للتخطيط أو مكرر.');
     var val = rmDecimal_(r.qty, 'عدد وحدات ' + eligible[r.id].row.name, 0);
     if (!Number.isSafeInteger(val)) throw new Error('عدد الوحدات في الخلطة لازم يكون عدد صحيح');
     mix[r.id] = val;
+    if(val) packRuns.push({product:products.find(function(pr){return pr.id===r.id;}),grams:eligible[r.id].row.weight,bags:val});
     totalUnits += val; totalWeight += val * eligible[r.id].row.weight;
     var bySize = [];
     Object.keys(eligible[r.id].uses).forEach(function (id) {
@@ -6742,12 +6906,21 @@ function ppPlan_(p, materials, products, getLines) {
     return { id:id, name:m.name, unit:m.unit_code, budget:budget[id]/1000000, consumed:use/1000000, left:Math.max(0,remains)/1000000, short:Math.max(0,-remains)/1000000, binding:use > 0 && ratio === top };
   });
   return { materials:materials.map(function(m) {return {id:m.id,name:m.name,unit:m.unit_code,stock:m.stock};}), options:options, missing:missing, unusable:unusable,
-    mix:{ units:totalUnits, weight:totalWeight, breakdown:breakdown, feasible:!balance.some(function(x){return x.short>0;}), balance:balance } };
+    mix:{ packaging:ppPackaging_(packRuns,allMaterials), units:totalUnits, weight:totalWeight, breakdown:breakdown, feasible:!balance.some(function(x){return x.short>0;}), balance:balance } };
 }
 
 const ppDisplayFormat = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
 const ppFmt = n => ppDisplayFormat.format(Number(n));
 const ppNum = n => `<bdi class="num">${ppFmt(n)}</bdi>`;
+function ppPackageView(pack){
+  if(!pack || !(pack.items.length||pack.missing.length))return '';
+  return `<section class="pp-pack"><h3>مواد التعبئة المطلوبة</h3><p class="small muted">الحساب للأكياس أو الوحدات الكاملة. كل مقاس يُعبّأ على حدة، والعلبة الجزئية تُحسب علبة كاملة.</p>
+    ${pack.items.map(r=>`<div class="pp-line"><div class="rm-title"><strong>${esc(r.name)}</strong>${r.short?`<span class="badge warn">ناقص ${ppNum(r.short)} قطعة</span>`:''}</div><div class="small muted">مطلوب <strong>${ppNum(r.required)}</strong> قطعة · متاح <strong>${ppNum(r.stock)}</strong> قطعة</div></div>`).join('')}
+    ${pack.missing.length?`<div class="ppr-short small"><strong>تعبئة غير محسوبة</strong><div>${pack.missing.map(x=>`${x.name?esc(x.name)+(Number(x.grams)?' · ':''):''}${Number(x.grams)?ppNum(x.grams)+' جم':''} (${ppNum(x.bags)} وحدة${x.invalid?'، الربط يحتاج مراجعة':''})`).join('، ')}</div><a href="#/recipe">راجع ربط التعبئة لكل صنف في شاشة الريسيبي</a></div>`:''}
+    ${pack.sizes.length>1&&pack.items.length?`<details class="small"><summary>تفصيل التعبئة لكل حجم</summary>${pack.sizes.filter(s=>s.lines.length).map(s=>`<p><strong>${esc(s.name)} · ${ppNum(s.grams)} جم</strong><br>${s.lines.map(l=>esc(l.name)+' '+ppNum(l.required)+' قطعة').join(' · ')}</p>`).join('')}</details>`:''}
+  </section>`;
+}
+
 const ppMassLabels = {kg:'كجم',g:'جم',mg:'مجم'};
 function ppGramsDisplay(g) {
   const u=Math.abs(g)>=1000?'kg':Math.abs(g)>=1||g===0?'g':'mg', n=g/PP_MASS_[u];
@@ -6757,6 +6930,47 @@ function ppMaterialDisplay(v,unit) {
   const u=ppMassUnit_(unit); return u ? ppGramsDisplay(v*PP_MASS_[u]) : ppNum(v)+' '+esc(unit);
 }
 function ppInputDisplay(value) { try { return ppNum(rmDecimal_(value,'',0)); } catch(e) { return 'كمية غير صالحة'; } }
+function ppProductionForm(host,materials,productRows,relock){
+  const products=productRows.filter(x=>String(x.active)!=='0'&&Number(x.unit_weight_g)>0);
+  const labels={out:'صرف المستهلك فعلياً',in:'استلام المنتج السليم'};
+  let side='out', records={out:[{id:'',qty:''}],in:[{id:'',qty:''}]}, batch='', request=0;
+  host.innerHTML=`<div class="card"><h2>تسجيل الإنتاج الفعلي</h2><p class="small muted">دي حركة مخزون منفصلة عن الحساب. استخدم نفس مرجع الدفعة للحركتين. كل حركة تُحفظ لوحدها.</p><label class="field">مرجع الدفعة<input class="input ltr" id="prod-ref" maxlength="40" placeholder="مثال: BATCH-001" autocomplete="off"></label>
+    <div class="segmented pp-tabs" style="margin-block:12px"><button id="prod-out" class="active">${labels.out}</button><button id="prod-in">${labels.in}</button></div><div id="prod-side"></div><p id="prod-feedback" class="small" aria-live="polite"></p></div>`;
+  const el=id=>host.querySelector('#'+id), feedback=el('prod-feedback');
+  el('prod-ref').oninput=e=>{batch=e.target.value;invalidate();};
+  ['out','in'].forEach(k=>{el('prod-'+k).onclick=()=>{side=k;invalidate();draw();};});
+  function invalidate(){request++;feedback.textContent='';const pending=el('prod-review');if(pending)pending.textContent='';}
+  function draw(){
+    const isOut=side==='out', rows=records[side], list=isOut?materials:products;
+    ['out','in'].forEach(k=>el('prod-'+k).classList.toggle('active',side===k));
+    const option=m=>isOut?`${m.name} · ${rmIsPackaging_(m)?rmPackLabel(m.pack_type):m.unit_code} · ${m.code}`:`${m.name} · ${ppFmt(m.unit_weight_g)} جم · ${m.code}`;
+    el('prod-side').innerHTML=`<p class="small muted">${isOut?'أدخل كمية المكونات والعبوات المستخدمة فعلاً، بما فيها الهالك. هذه الحركة لا تضيف منتجاً جاهزاً.':'أدخل عدد الوحدات السليمة فعلاً لكل صنف وحجم. هذه الحركة لا تخصم مكونات أو عبوات.'}</p>
+      <form class="grid" id="prod-form"><div>${rows.map((r,i)=>`<div class="ppr-size" data-row="${i}"><label class="field">${isOut?'مكوّن أو تعبئة':'الصنف والحجم'}<select class="select" data-key="id" required><option value="">اختار</option>${list.filter(x=>x.id===r.id||!rows.some(y=>y.id===x.id)).map(m=>`<option value="${esc(m.id)}" ${m.id===r.id?'selected':''}>${esc(option(m))}</option>`).join('')}</select></label><label class="field">الكمية الفعلية<input class="input ltr" data-key="qty" inputmode="${isOut&&!rmIsPackaging_(list.find(x=>x.id===r.id))?'decimal':'numeric'}" value="${esc(r.qty)}" required></label><button class="icon-btn" type="button" aria-label="إزالة البند" ${rows.length<2?'disabled':''}>${icon('trash')}</button></div>`).join('')}</div>
+      <div class="row"><button class="btn" type="button" id="prod-add" ${rows.length>=Math.min(list.length,100)?'disabled':''}>${icon('plus')} إضافة بند</button><button class="btn btn-primary" type="submit">راجع الحركة</button></div></form><div id="prod-review" aria-live="polite"></div>`;
+    el('prod-add').onclick=()=>{rows.push({id:'',qty:''});invalidate();draw();};
+    el('prod-form').querySelectorAll('[data-row]').forEach((node,i)=>{
+      node.querySelector('select').onchange=e=>{rows[i].id=e.target.value;invalidate();draw();};
+      node.querySelector('input').oninput=e=>{rows[i].qty=e.target.value;invalidate();};
+      node.querySelector('button').onclick=()=>{rows.splice(i,1);invalidate();draw();};
+    });
+    el('prod-form').onsubmit=e=>{
+      e.preventDefault();invalidate();const k=side, current=request;
+      const ref=batch.trim().toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]{3,39}$/.test(ref)){feedback.textContent='اكتب مرجع الدفعة من 4 إلى 40 حرفاً أو رقماً بالإنجليزي.';return;}
+      let lines;
+      try {lines=rows.map(row=>{const m=list.find(x=>x.id===row.id);if(!m)throw new Error('اختار بنداً صالحاً.');const integer=k==='in'||rmIsPackaging_(m);return {id:m.id,label:option(m),unit:integer?'قطعة':m.unit_code,qty:(integer?rmPackCount_:rmDecimal_)(row.qty,'الكمية الفعلية',integer?1:.000001)};});}
+      catch(err){feedback.textContent=err.message;return;}
+      const review=el('prod-review');review.innerHTML=`<div class="ppr-short"><strong>${labels[k]} · <bdi>${esc(ref)}</bdi></strong><ul>${lines.map(l=>`<li>${esc(l.label)}: ${rmNum(l.qty)} ${esc(l.unit)}</li>`).join('')}</ul><button type="button" class="btn btn-primary" id="prod-confirm">تأكيد ${k==='out'?'الصرف':'الاستلام'}</button></div>`;
+      el('prod-confirm').onclick=async e=>{
+        const b=e.currentTarget; b.disabled=true;feedback.textContent='جارٍ تسجيل الحركة…';
+        try{const x=await api('ppProductionPost',{batch_ref:ref,side:k,lines:lines.map(l=>({id:l.id,qty:l.qty}))}); if(k==='in')await refreshData(true);if(!host.isConnected||current!==request||!review.isConnected)return;review.textContent='';feedback.textContent=(x.duplicate?'الحركة كانت متسجلة بالفعل. لم تتكرر.':'تم تسجيل الحركة.')+' مرجع الدفعة: '+x.batch_ref;}
+        catch(err){if(!host.isConnected||current!==request)return;if(err.code==='RECIPE_LOCKED')relock();else feedback.textContent=err.message+(err.offline?' استخدم نفس المرجع والكميات عند إعادة المحاولة.':'');}
+        finally {b.disabled=false;}
+      };
+    };
+  }
+  draw();
+}
+
 VIEWS.planner = async function (view) {
   const host = document.createElement('div'); view.replaceChildren(host);
   const rerender = () => { if (host.isConnected) render(); };
@@ -6771,10 +6985,17 @@ VIEWS.planner = async function (view) {
   }
   if (!host.isConnected) return;
   let tab = 'limits', limits = [], mix = [], stale = false, seq = 0;
-  host.innerHTML = `<div class="card"><div class="rm-title"><h1>مخطط الإنتاج</h1><span class="badge info">تخطيط فقط</span></div><p class="muted small">اعرف كام وحدة ممكن تنتجها أو جرّب خلطة أحجام. المخطط لا يسجّل إنتاج ولا يحجز أو يخصم مخزون.</p></div>
+  host.innerHTML = `<div class="card"><div class="rm-title"><h1>مخطط الإنتاج</h1><span class="badge info">الحساب لا يغيّر المخزون</span></div><p class="muted small">اعرف كام وحدة ممكن تنتجها أو جرّب خلطة أحجام. الحساب لا يسجّل إنتاج ولا يحجز أو يخصم مخزون.</p><button type="button" class="btn" id="pp-actual">تسجيل الإنتاج الفعلي</button></div>
   <div class="segmented pp-tabs"><button class="active" id="pp-cap">الطاقة المتاحة</button><button id="pp-mix">خلطة الأحجام</button><button id="pp-reverse">احسب من الخامة</button></div>
   <section id="pp-body"></section>`;
   const el = id => host.querySelector('#'+id), body = el('pp-body');
+  const relock=()=>{recipeSession=null;recipePinForm(host,'unlock',rerender);};
+  el('pp-actual').onclick=async()=>{
+    const btn=el('pp-actual');btn.disabled=true;
+    try{const [x,c]=await Promise.all([api('rmList'),api('bootstrap')]);if(!host.isConnected)return;tab='actual';seq++;draw();ppProductionForm(body,x.materials,c.products,relock);}
+    catch(e){if(e.code==='RECIPE_LOCKED')relock();else toast(e.message,'err');}
+    finally{btn.disabled=false;}
+  };
   const mat = id => data.materials.find(m=>m.id===id);
   const product = id => data.options.find(m=>m.id===id);
   const opt = (id,name,selected) => `<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(name)}</option>`;
@@ -6798,6 +7019,7 @@ VIEWS.planner = async function (view) {
   function draw() {
     el('pp-cap').classList.toggle('active',tab==='limits'); el('pp-mix').classList.toggle('active',tab==='mix');
     el('pp-reverse').classList.toggle('active',tab==='reverse');
+    if (tab==='actual') { body.textContent='';return; }
     if (tab==='reverse') { ppReverseView(body,data.options,()=>{recipeSession=null;recipePinForm(host,'unlock',rerender);},()=>host.isConnected&&tab==='reverse'); return; }
     const isLimits=tab==='limits', rows=isLimits?limits:mix, available=isLimits?data.materials:data.options.slice().sort((a,b)=>Number(Boolean(b.default_size))-Number(Boolean(a.default_size)));
     body.innerHTML=`<div class="pp-grid"><div class="card"><h2>${isLimits?'كميات الخامات المتاحة':'الأصناف والأحجام المستهدفة'}</h2>
@@ -6826,13 +7048,14 @@ VIEWS.planner = async function (view) {
       const options = data.options.slice().sort((a,b)=>Number(b.uses_selected)-Number(a.uses_selected)|| a.name.localeCompare(b.name,'ar') || a.weight-b.weight);
       el('pp-result').innerHTML= `<div class="card"><h2>أقصى عدد وحدات لكل صنف</h2><p class="small muted">الحد الأقصى لكل صنف لو اتعمل لوحده. لخلط أحجام، استخدم «خلطة الأحجام».</p>
       ${options.length ? options.map(p=>`<article class="pp-line"><div class="rm-title"><div><strong>${esc(p.name)}</strong> <span class="badge mute">${weight(p.weight)}</span></div><strong class="pp-total">${ppNum(p.max)} وحدة</strong></div>
-      <div class="small">الخامة المحدِّدة: <strong>${p.binding.map(esc).join('، ')}</strong></div><div class="small muted">لكل وحدة: ${p.ingredients.map(x=>esc(x.name)+' '+amount(x.qty,x.unit)).join(' · ')}</div></article>`).join(''):'<p class="small muted">مفيش أصناف عندها وزن وحدة وريسيبي صالحة للتخطيط.</p>'}</div>`;
+      <div class="small">الخامة المحدِّدة: <strong>${p.binding.map(esc).join('، ')}</strong></div><div class="small muted">لكل وحدة: ${p.ingredients.map(x=>esc(x.name)+' '+amount(x.qty,x.unit)).join(' · ')}</div>
+      ${p.packaging?.configured?`<div class="small ${p.packaging.max<p.max?'ppr-short':'muted'}">حسب رصيد التعبئة المرتبطة: ${ppNum(p.packaging.max)} وحدة كحد أقصى${p.packaging.max<p.max?' · التعبئة لا تكفي لكل الوحدات':''}</div>`:'<div class="small muted">التعبئة غير مربوطة لهذا الحجم.</div>'}</article>`).join(''):'<p class="small muted">مفيش أصناف عندها وزن وحدة وريسيبي صالحة للتخطيط.</p>'}</div>`;
       return;
     }
     const m=data.mix;
-    el('pp-result').innerHTML=`<div class="card"><h2>نتيجة الخلطة</h2>${m.units?`<div class="rm-title"><span class="badge ${m.feasible?'ok':'bad'}">${m.feasible?'الخلطة ممكنة':'الخلطة غير ممكنة'}</span><strong>${ppNum(m.units)} وحدة · ${kg(m.weight)} وزن نهائي</strong></div>
+    el('pp-result').innerHTML=`<div class="card"><h2>نتيجة الخلطة</h2>${m.units?`<div class="rm-title"><span class="badge ${m.feasible?'ok':'bad'}">${m.feasible?'رصيد المكونات يكفي':'رصيد المكونات لا يكفي'}</span><strong>${ppNum(m.units)} وحدة · ${kg(m.weight)} وزن نهائي</strong></div>
       ${m.balance.map(r=>`<article class="pp-line"><div class="rm-title"><strong>${esc(r.name)}</strong>${r.short?`<span class="badge bad">ناقص ${amount(r.short,r.unit)}</span>`:r.binding?'<span class="badge warn">أقرب حد للنفاد</span>':''}</div>
-      <div class="pp-balance small"><span>متاح <strong>${amount(r.budget,r.unit)}</strong></span><span>استهلاك <strong>${amount(r.consumed,r.unit)}</strong></span><span>متبقي <strong>${amount(r.left,r.unit)}</strong></span></div></article>`).join('')}<details class="pp-line"><summary>تفصيل الاستهلاك لكل حجم</summary>${m.breakdown.map(p=>`<div class="small"><strong>${esc(p.name)} · ${weight(p.weight)} · ${ppNum(p.qty)} وحدة</strong><p class="muted">${p.ingredients.map(x=>esc(x.name)+' '+amount(x.qty,x.unit)).join(' · ')}</p></div>`).join('')}</details>`:'<p class="small muted">أضف صنفاً واكتب عدد الوحدات عشان تظهر نتيجة الخلطة.</p>'}</div>`;
+      <div class="pp-balance small"><span>متاح <strong>${amount(r.budget,r.unit)}</strong></span><span>استهلاك <strong>${amount(r.consumed,r.unit)}</strong></span><span>متبقي <strong>${amount(r.left,r.unit)}</strong></span></div></article>`).join('')}<details class="pp-line"><summary>تفصيل الاستهلاك لكل حجم</summary>${m.breakdown.map(p=>`<div class="small"><strong>${esc(p.name)} · ${weight(p.weight)} · ${ppNum(p.qty)} وحدة</strong><p class="muted">${p.ingredients.map(x=>esc(x.name)+' '+amount(x.qty,x.unit)).join(' · ')}</p></div>`).join('')}</details>${ppPackageView(m.packaging)}`:'<p class="small muted">أضف صنفاً واكتب عدد الوحدات عشان تظهر نتيجة الخلطة.</p>'}</div>`;
   }
   async function calculate() {
     const now=++seq, b=el('pp-calc'); b.disabled=true; el('pp-error').textContent='';
@@ -6854,6 +7077,7 @@ VIEWS.planner = async function (view) {
 /* The saved recipe is per unit of this SKU, not per kilogram. Other bag sizes
    repackage the same formula; they do not blend recipes from other SKUs. */
 function ppReverse_(p, materials, products, getLines) {
+  var allMaterials=materials; materials=materials.filter(function(m){return !rmIsPackaging_(m);});
   var product = products.find(function(x){ return x.id === p.product_id && String(x.active) !== '0'; });
   if (!product || !ppWeight_(product.unit_weight_g)) throw new Error('اختار صنفاً له وزن وحدة صالح بالجرام');
   var family = ppFamilies_(products,getLines)[product.id], source = family && family.source;
@@ -6894,6 +7118,7 @@ function ppReverse_(p, materials, products, getLines) {
   result.batch = { grams:batchGrams, equivalent_units:equiv, bags:bagsWhole, leftover_g:near(left,0)?0:Math.max(0,left),
     actual_grams:ceiling*baseGrams, actual_bags:whole(ceiling*baseGrams/grams), stock_limited:ceiling<factor&&!near(ceiling,factor),
     binding:formula.filter(function(l,i){return near(capacities[i],ceiling);}).map(function(l){return l.name;}), ingredients:needRows(factor) };
+  result.batch.packaging=ppPackaging_([{product:product,grams:grams,bags:bagsWhole}],allMaterials);
   if (p.sizes === undefined) return result;
   if (!Array.isArray(p.sizes) || !p.sizes.length || p.sizes.length > 30) throw new Error('أضف من حجم واحد إلى 30 حجماً');
   var total = 0, bags = 0, usedSizes = Object.create(null);
@@ -6909,7 +7134,11 @@ function ppReverse_(p, materials, products, getLines) {
   });
   var diff = batchGrams-total, actualDiff = ceiling*baseGrams-total;
   var ing = needRows(total/baseGrams);
-  result.allocation = {sizes:sizes,bags:bags,grams:total,left_g:near(diff,0)?0:Math.max(0,diff),excess_g:near(diff,0)?0:Math.max(0,-diff),
+  var packaging=ppPackaging_(sizes.map(function(s){
+    var f=family && family.sizes.find(function(z){return z.weight===s.grams;});
+    return {product:f?products.find(function(pr){return pr.id===f.id;}):s.grams===grams?product:null,grams:s.grams,bags:s.bags};
+  }),allMaterials);
+  result.allocation = {packaging:packaging,sizes:sizes,bags:bags,grams:total,left_g:near(diff,0)?0:Math.max(0,diff),excess_g:near(diff,0)?0:Math.max(0,-diff),
     exceeds_stock_ceiling:actualDiff<0&&!near(actualDiff,0),feasible:(diff>=0||near(diff,0))&&!ing.some(function(r){return r.short>0;}),ingredients:ing};
   return result;
 }
@@ -6975,8 +7204,8 @@ function ppReverseView(body, options, relock, alive) {
     get('ppr-result').innerHTML=`<div class="pp-grid"><div class="card"><h2>ناتج الدفعة حسب الريسيبي</h2><div class="ppr-stats"><div><strong>${kg(b.grams)}</strong><span>وزن الناتج التقديري</span></div><div><strong>${ppNum(b.bags)} كيس</strong><span>وزن الكيس ${amt(batch.grams,'جم')}</span></div></div>
       ${batch.recipe_source?`<p class="small muted">أساس ريسيبي المجموعة: <a href="#/recipe?product=${encodeURIComponent(batch.recipe_source.id)}">${esc(batch.recipe_source.name)}</a> · ${ppNum(batch.recipe_source.grams)} جم</p>`:''}
       ${b.leftover_g>0?`<p class="small muted">متبقي بعد تعبئة الأكياس الكاملة: ${amt(b.leftover_g,'جم')}</p>`:''}
-      ${b.stock_limited?`<div class="ppr-short"><strong>تنبيه: المطلوب أكبر من الرصيد المسجل</strong><div>الخامة المحدِّدة: <strong>${b.binding.map(esc).join('، ')}</strong></div><div>مرجع حسب الرصيد المسجل فقط: ${kg(b.actual_grams)} · ${ppNum(b.actual_bags)} كيس كامل</div></div>`:'<p class="small"><span class="badge ok">الأرصدة تكفي للدفعة</span></p>'}</div>
-      <div class="card"><h2>المكونات المطلوبة للدفعة</h2>${ingredientCards(b.ingredients)}</div></div>
+      ${b.stock_limited?`<div class="ppr-short"><strong>تنبيه: المطلوب أكبر من الرصيد المسجل</strong><div>الخامة المحدِّدة: <strong>${b.binding.map(esc).join('، ')}</strong></div><div>مرجع حسب الرصيد المسجل فقط: ${kg(b.actual_grams)} · ${ppNum(b.actual_bags)} كيس كامل</div></div>`:'<p class="small"><span class="badge ok">رصيد المكونات يكفي للدفعة</span></p>'}</div>
+      <div class="card"><h2>المكونات المطلوبة للدفعة</h2>${ingredientCards(b.ingredients)}${ppPackageView(b.packaging)}</div></div>
       <div class="card ppr-mix"><h2>وزّع نفس الدفعة على أحجام مختلفة</h2><p class="small muted">${batch.sizes?'اختار من أحجام المجموعة المسجلة واكتب عدد الأكياس لكل حجم.':'الأحجام هنا لنفس الصنف ونفس الريسيبي. اكتب وزن الكيس بالجرام وعدد الأكياس.'}</p>
         <form id="ppr-mix-form"><div id="ppr-sizes"></div><div class="row"><button class="btn" id="ppr-add" type="button">${icon('plus')} إضافة وزن</button><button class="btn btn-primary" id="ppr-mix-calc">احسب التوزيع</button></div></form>
         <p id="ppr-mix-error" class="small pp-error" role="status"></p><div id="ppr-allocation" aria-live="polite"></div></div>`;
@@ -7001,9 +7230,9 @@ function ppReverseView(body, options, relock, alive) {
     box.querySelectorAll('.ppr-size').forEach((line,i)=>{update(line,i);line.querySelectorAll('input').forEach(el=>el.oninput=()=>{sizes[i][el.dataset.f]=el.value;dirtyMix();update(line,i);});line.querySelector('button').onclick=()=>{sizes.splice(i,1);drawSizes();};});
   }
   function showMix(m) {
-    get('ppr-allocation').innerHTML=`<div class="ppr-allocation"><div class="rm-title"><strong>إجمالي التوزيع: ${kg(m.grams)} · ${ppNum(m.bags)} كيس</strong><span class="badge ${m.excess_g||m.exceeds_stock_ceiling?'warn':'ok'}">${m.excess_g?'أكبر من وزن الدفعة':m.exceeds_stock_ceiling?'راجع رصيد الخامات':'التوزيع ضمن الرصيد'}</span></div>
+    get('ppr-allocation').innerHTML=`<div class="ppr-allocation"><div class="rm-title"><strong>إجمالي التوزيع: ${kg(m.grams)} · ${ppNum(m.bags)} كيس</strong><span class="badge ${m.excess_g||m.exceeds_stock_ceiling?'warn':'ok'}">${m.excess_g?'أكبر من وزن الدفعة':m.exceeds_stock_ceiling?'راجع رصيد الخامات':'التوزيع ضمن رصيد المكونات'}</span></div>
       <p class="small">${m.excess_g?`زيادة على وزن الدفعة: ${kg(m.excess_g)}`:m.left_g?`متبقي من الدفعة: ${kg(m.left_g)}`:'تم توزيع وزن الدفعة بالكامل.'}${m.exceeds_stock_ceiling?' المطلوب أكبر من الرصيد المسجل. الحساب معروض بالكامل.':''}</p>
-      ${ingredientCards(m.ingredients)}<details><summary>الاستهلاك لكل وزن</summary>${m.sizes.map(s=>`<p class="small"><strong>${amt(s.grams,'جم')} × ${ppNum(s.bags)} = ${kg(s.total_g)}</strong><br>${s.ingredients.map(l=>esc(l.name)+' '+amt(l.required,l.unit)).join(' · ')}</p>`).join('')}</details></div>`;
+      ${ingredientCards(m.ingredients)}${ppPackageView(m.packaging)}<details><summary>الاستهلاك لكل وزن</summary>${m.sizes.map(s=>`<p class="small"><strong>${amt(s.grams,'جم')} × ${ppNum(s.bags)} = ${kg(s.total_g)}</strong><br>${s.ingredients.map(l=>esc(l.name)+' '+amt(l.required,l.unit)).join(' · ')}</p>`).join('')}</details></div>`;
   }
 }
 
