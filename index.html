@@ -201,6 +201,13 @@ td.actions{white-space:nowrap}
 .line-card .line-total{display:flex;justify-content:space-between;font-size:13px;margin-top:8px;
   padding-top:8px;border-top:1px dashed var(--line);font-weight:700}
 .line-card .line-fields .input,.line-card .line-fields .select{min-height:44px;padding:8px 10px;font-size:14px}
+/* بنود الفاتورة الفرعية: عمود واحد على الموبايل، كود + وصف في سطر والأرقام في سطر */
+.sub-line{display:grid;grid-template-columns:1fr;gap:8px}
+.sub-line-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sub-line .input{min-height:44px;padding:8px 10px;font-size:14px}
+.sub-line-table{table-layout:fixed;width:100%}
+.table-wrap table.sub-line-table{min-width:0}
+.sub-line-table th,.sub-line-table td{padding:7px 5px;font-size:12.5px;overflow-wrap:anywhere;white-space:normal}
 
 /* totals panel */
 .save-bar{position:sticky;bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 8px);z-index:26;background:var(--bg);
@@ -346,6 +353,8 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
   .grid.cols-3{grid-template-columns:repeat(2,1fr)}
   .kpis{grid-template-columns:repeat(4,1fr)}
   .line-card .line-fields{grid-template-columns:repeat(5,1fr)}
+  .sub-line{grid-template-columns:minmax(120px,1fr) 2fr}
+  .sub-line-nums{grid-column:1/-1}
 }
 @media (min-width:900px){
   .sidebar{display:flex;flex-direction:column;width:250px;flex:0 0 250px;background:#fff;
@@ -903,7 +912,7 @@ const PoParser = (function () {
     const vendorNos = opts.vendorNos || []; // ["3101789", ...]
     await loadPdfJs();
     const buf = await file.arrayBuffer();
-    const doc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+    const doc = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
 
     let items = [];
     for (let pg = 1; pg <= doc.numPages; pg++) {
@@ -1128,6 +1137,7 @@ const ICONS = {
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
   alert: '<path d="M12 9v5"/><circle cx="12" cy="17" r="1"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  sub: '<path d="M7 3h10a2 2 0 0 1 2 2v16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h6M9 16h4"/><path d="M19 7h2v14a2 2 0 0 1-2 2H7"/>',
   wallet: '<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M3 7V5a2 2 0 0 1 2-2h12"/><circle cx="17" cy="13" r="1.4"/>',
   power: '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
   ext: '<path d="M14 3h7v7"/><path d="M21 3l-9 9"/><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/>'
@@ -1232,6 +1242,8 @@ const Mock = {
     if (this.db) return this.db;
     try { this.db = JSON.parse(localStorage.getItem(LS_MOCK) || "null"); } catch (e) { this.db = null; }
     if (!this.db) { this.db = this.seed(); this.save(); }
+    if (!this.db.subInvoices) this.db.subInvoices = [];
+    if (!this.db.subSerial) this.db.subSerial = 1;
     return this.db;
   },
   save() { try { localStorage.setItem(LS_MOCK, JSON.stringify(this.db)); } catch (e) {} },
@@ -1270,7 +1282,7 @@ const Mock = {
       { id: "pr3", customer_id: "c3", product_id: "pSKU-1001", price: 67.5 },
       { id: "pr4", customer_id: "c3", product_id: "pSKU-1004", price: 13.75 }
     ];
-    const db = { settings: S, customers, products, branches, prices, invoices: [], payments: [], stock: [], audit: [], serial: 1, passcode: "1234" };
+    const db = { settings: S, customers, products, branches, prices, invoices: [], payments: [], stock: [], audit: [], serial: 1, passcode: "1234", subInvoices: [], subSerial: 1 };
     // فواتير تجريبية على ٣ شهور
     const mk = (no, cust, date, items, paidRatio, docType) => {
       const lines = items.map((it, i) => {
@@ -1751,6 +1763,144 @@ const Mock = {
         this.save();
         return ok({ from: p.from || "2026-01-01", to: new Date().toISOString().slice(0, 10), requests: 1, eta_docs: written + already + 2, written: written, already: already, conflict: 0, no_link: 2, not_in_sheet: 0, failed_windows: 0 });
       }
+      /* ---- النظام الفرعي (وضع تجريبي) ---- */
+      case "subSetup": return ok({ created: [], added: [], setup: { ok: true, missing: [], message: "" } });
+      case "subList": {
+        const invs = (db.subInvoices || []).slice()
+          .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.serial) - num(a.serial)))
+          .map(i => Object.assign({}, i, { lines: (i.lines || []).slice() }));
+        return ok({
+          setup: { ok: true, missing: [], message: "" }, invoices: invs,
+          settings: { sub_prefix: "SUB-", sub_next_serial: String(db.subSerial || 1), default_vat: String(db.settings.default_vat || 14) },
+          next_no: "SUB-" + String(db.subSerial || 1).padStart(4, "0")
+        });
+      }
+      case "subSave": {
+        const input = p.invoice || {};
+        const lines = (p.lines || []).filter(l => (l.code || l.description) && num(l.qty) > 0);
+        if (!String(input.customer_name || "").trim()) err("اكتب اسم العميل");
+        if (!lines.length) err("أضف بنداً واحداً على الأقل");
+        const no = String(input.invoice_no || "").trim() || ("SUB-" + String(db.subSerial || 1).padStart(4, "0"));
+        if ((db.subInvoices || []).some(i => String(i.invoice_no).toLowerCase() === no.toLowerCase())) err("رقم الفاتورة " + no + " مستخدم بالفعل في النظام الفرعي");
+        const inv = {
+          id: uid("sub"), invoice_no: no, serial: num(no.replace(/\D/g, "")), date: input.date || todayISO(),
+          customer_name: String(input.customer_name).trim(), customer_tax_no: input.customer_tax_no || "",
+          customer_type: input.customer_type === "company" ? "company" : "individual",
+          customer_address: input.customer_address || "", governorate: input.governorate || "", notes: input.notes || "",
+          source: "manual", status: "active", cancel_reason: "", cancelled_at: "",
+          created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+        };
+        inv.lines = lines.map((l, i) => {
+          const gross = round2(num(l.qty) * num(l.price));
+          const vat = round2(gross * num(l.tax_rate) / 100);
+          return { line_no: i + 1, code: l.code || "", description: l.description || "", unit_code: "EA", qty: num(l.qty), price: num(l.price), discount: 0, tax_rate: num(l.tax_rate), gross, vat, total: round2(gross + vat) };
+        });
+        inv.subtotal = round2(inv.lines.reduce((s, l) => s + l.gross, 0));
+        inv.vat_amount = round2(inv.lines.reduce((s, l) => s + l.vat, 0));
+        inv.total = round2(inv.subtotal + inv.vat_amount);
+        db.subInvoices.push(inv);
+        db.subSerial = Math.max(num(db.subSerial) || 1, num(inv.serial) + 1);
+        this.save();
+        return ok({ invoice: inv, lines: inv.lines });
+      }
+      case "subImport": {
+        const rows = p.rows || [];
+        if (!rows.length) err("الملف فاضي — مفيش صفوف للاستيراد");
+        const defVat = num(db.settings.default_vat || 14);
+        const errors = [], groups = {};
+        const order = [];
+        rows.forEach((r, idx) => {
+          const row = num(r.row) || (idx + 2);
+          const date = subDateSafe_(r.date);
+          const customer = String(r.customer || "").trim();
+          const code = String(r.code || "").trim(), desc = String(r.description || "").trim();
+          const qty = subNumSafe_(r.qty), price = subNumSafe_(r.price);
+          const rate = (r.tax_rate === "" || r.tax_rate == null) ? defVat : subNumSafe_(r.tax_rate);
+          const no = String(r.invoice_no || "").trim();
+          const bad = [];
+          if (!date) bad.push("التاريخ فاضي أو مش مكتوب صح (اكتبه 2026-12-12)");
+          if (!customer) bad.push("اسم العميل فاضي");
+          if (!code && !desc) bad.push("كود الصنف والوصف الاتنين فاضيين");
+          if (qty === null || qty <= 0) bad.push("الكمية لازم تكون رقم أكبر من صفر");
+          if (price === null || price < 0) bad.push("السعر لازم يكون رقم (صفر أو أكتر)");
+          if (rate === null || rate < 0 || rate > 100) bad.push("نسبة الضريبة لازم تكون رقم من 0 لـ 100");
+          if (bad.length) { errors.push({ row, message: bad.join("، ") }); return; }
+          const key = no ? "no|" + no.toLowerCase() : "auto|" + date + "|" + customer.toLowerCase();
+          if (!groups[key]) { groups[key] = { key, invoice_no: no, date, customer, rows: [] }; order.push(key); }
+          const g = groups[key];
+          if (g.date !== date || g.customer.toLowerCase() !== customer.toLowerCase()) {
+            errors.push({ row, message: "الفاتورة " + (no || "(بدون رقم)") + " مكتوبة بتواريخ أو عملاء مختلفين في نفس الملف" });
+            return;
+          }
+          g.rows.push({ row, code, description: desc, qty: round2(qty), price: round2(price), tax_rate: round2(rate) });
+        });
+        let addedInv = 0, addedLines = 0, skipped = 0, updatedInv = 0;
+        order.forEach(key => {
+          const g = groups[key];
+          if (!g.rows.length) return;
+          const target = g.invoice_no
+            ? (db.subInvoices || []).find(i => String(i.invoice_no).toLowerCase() === g.invoice_no.toLowerCase())
+            : null;
+          if (target && (target.date !== g.date || String(target.customer_name).toLowerCase() !== g.customer.toLowerCase())) {
+            g.rows.forEach(r => errors.push({ row: r.row, message: "الفاتورة " + target.invoice_no + " موجودة بالفعل بتاريخ " + target.date + " وللعميل «" + target.customer_name + "»" }));
+            return;
+          }
+          const inv = target || {
+            id: uid("sub"), invoice_no: g.invoice_no || ("SUB-" + String(db.subSerial || 1).padStart(4, "0")), date: g.date,
+            customer_name: g.customer, customer_tax_no: "", customer_type: "individual", customer_address: "",
+            governorate: "", notes: "", source: "import", status: "active", cancel_reason: "", cancelled_at: "", lines: [], subtotal: 0, vat_amount: 0, total: 0,
+            created_at: new Date().toISOString()
+          };
+          inv.serial = num(String(inv.invoice_no).replace(/\D/g, ""));
+          const have = {};
+          (inv.lines || []).forEach(l => have[subFingerprint_(inv.invoice_no, l)] = true);
+          const fresh = [];
+          g.rows.forEach(r => {
+            const k = subFingerprint_(inv.invoice_no, r);
+            if (have[k]) { skipped++; return; }
+            have[k] = true;
+            fresh.push(r);
+          });
+          if (!fresh.length) return;
+          fresh.forEach(r => {
+            const gross = round2(r.qty * r.price);
+            const vat = round2(gross * r.tax_rate / 100);
+            inv.lines.push({ line_no: inv.lines.length + 1, code: r.code, description: r.description, unit_code: "EA", qty: r.qty, price: r.price, discount: 0, tax_rate: r.tax_rate, gross, vat, total: round2(gross + vat) });
+          });
+          inv.subtotal = round2(inv.lines.reduce((s, l) => s + l.gross, 0));
+          inv.vat_amount = round2(inv.lines.reduce((s, l) => s + l.vat, 0));
+          inv.total = round2(inv.subtotal + inv.vat_amount);
+          if (target) updatedInv++;
+          else { db.subInvoices.push(inv); addedInv++; db.subSerial = Math.max(num(db.subSerial) || 1, num(inv.serial) + 1); }
+          addedLines += fresh.length;
+        });
+        this.save();
+        return ok({ added_invoices: addedInv, added_lines: addedLines, updated_invoices: updatedInv, skipped_lines: skipped, errors });
+      }
+      case "subCancel": {
+        const inv = (db.subInvoices || []).find(i => String(i.id) === String(p.id));
+        if (!inv) err("الفاتورة غير موجودة");
+        if (inv.status === "cancelled") err("الفاتورة ملغاة بالفعل");
+        inv.status = "cancelled"; inv.cancel_reason = String(p.reason || ""); inv.cancelled_at = new Date().toISOString();
+        this.save();
+        return ok({ invoice: inv });
+      }
+      case "subRows": {
+        const out = [];
+        (db.subInvoices || []).slice()
+          .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.serial) - num(a.serial)))
+          .forEach(i => { if (i.status === "cancelled") return; (i.lines || []).forEach(l => out.push({
+            invoice_no: i.invoice_no, internal_no: i.invoice_no, po_no: "", doc_type: "invoice",
+            receiver_type: i.customer_type === "company" ? "شركة" : "فرد",
+            receiver_tax: i.customer_tax_no || "", receiver_name: i.customer_name || "",
+            code: l.code, description: l.description, unit: l.unit_code || "EA",
+            price: round2(l.price), qty: num(l.qty), currency: "EGP", rate: 1, tax_type: "T1",
+            tax_rate: num(l.tax_rate), withholding: "", governorate: i.governorate || "",
+            date: i.date, discount: round2(l.discount), address: i.customer_address || "",
+            doc_code: "I", receiver_code: i.customer_type === "company" ? "B" : "P"
+          })); });
+        return ok({ rows: out });
+      }
       default: err("أمر غير معروف: " + action);
     }
   }
@@ -1820,7 +1970,7 @@ function confirmDlg(opts) {
       ${opts.input ? `<div class="field" style="margin-bottom:14px"><label>${esc(opts.inputLabel || "")}</label>
         <input class="input" id="dlg-input" value="${esc(opts.inputValue || "")}" placeholder="${esc(opts.placeholder || "")}"></div>` : ""}
       <div class="row"><button class="btn ${opts.danger ? "btn-danger" : "btn-primary"}" id="dlg-ok" style="flex:1">${esc(opts.okText || "تأكيد")}</button>
-      <button class="btn" id="dlg-no" style="flex:1">إلغاء</button></div>`, { center: true });
+      <button class="btn" id="dlg-no" style="flex:1">${esc(opts.noText || "إلغاء")}</button></div>`, { center: true });
     $("#dlg-ok").onclick = () => { const v = opts.input ? $("#dlg-input").value.trim() : true; closeOverlay(); res(v); };
     $("#dlg-no").onclick = () => { closeOverlay(); res(null); };
     if (opts.input) setTimeout(() => $("#dlg-input") && $("#dlg-input").focus(), 60);
@@ -1885,6 +2035,7 @@ const NAV = [
   { id: "more", label: "المزيد", icon: "more" }
 ];
 const MORE_ITEMS = [
+  { id: "subsidiary", label: "النظام الفرعي", icon: "sub" },
   { id: "statement", label: "كشف حساب", icon: "book" },
   { id: "products", label: "الأصناف", icon: "box" },
   { id: "branches", label: "الفروع", icon: "store" },
@@ -1892,7 +2043,7 @@ const MORE_ITEMS = [
   { id: "reports", label: "التقارير", icon: "chart" },
   { id: "settings", label: "الإعدادات", icon: "settings" }
 ];
-const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة" };
+const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي" };
 
 function renderNav(active) {
   const bn = $("#bottomnav");
@@ -5198,7 +5349,7 @@ VIEWS.settings = async function (view) {
     <div class="card">
       <div class="card-head"><h3>لينكات مشاركة الفواتير (ETA)</h3></div>
       <p class="small muted">لينك المشاركة هو اللي بيفتح لأي حد من غير تسجيل دخول. المنصة بترجّعه في نتيجة البحث بتاعتها، فالتطبيق بيجيبه لكل فاتورة مرة واحدة بعد ما تحفظ مفاتيح نظام ERP هنا.</p>
-      <div class="tiny muted" dir="ltr" style="text-align:right;margin-top:2px">2026-12-08-k</div>
+      <div class="tiny muted" dir="ltr" style="text-align:right;margin-top:2px">2026-12-12</div>
       <div class="grid cols-2" style="margin-top:8px">
         <div class="field" style="grid-column:1/-1"><label>Client ID</label>
           <input class="input ltr" id="es-id" dir="ltr" autocomplete="off" placeholder="من صفحة تسجيل ERP"></div>
@@ -5351,6 +5502,478 @@ VIEWS.settings = async function (view) {
   $$("[data-q]").forEach(b => b.onclick = async () => { await IDB.qdel(+b.dataset.q); await updatePending(); render(); });
 };
 
+
+
+/* =========================================================
+   النظام الفرعي — سلسلة فواتير فرعية مستقلة (SUB-0001)
+   شيت لوحده وترقيم لوحده، ومابيلمسش المخزون ولا أرصدة العملاء.
+   ========================================================= */
+
+/* أعمدة ملف الاستيراد، بالترتيب اللي المستخدم بيملاه */
+const SUB_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "كود الصنف", "الوصف", "الكمية", "السعر", "نسبة الضريبة"];
+const SUB_HEAD_WIDTHS = [16, 14, 26, 14, 32, 10, 10, 12];
+const SUB_TEMPLATE_SHEET = "الفواتير الفرعية";
+/* صف المثال اللي جوه النموذج — لو اتستورد زي ما هو بنرفضه برسالة واضحة بدل ما ندخّل فاتورة وهمية */
+const SUB_EXAMPLE = { invoice_no: "SUB-0001", customer: "شركة الدلتا للتوزيع", code: "SKU-1001", description: "زيت ذرة 1 لتر", qty: 24, price: 72, tax_rate: 14 };
+
+/* العناوين اللي بنقبلها في كل عمود (بعد توحيد الحروف) */
+const SUB_HEAD_ALIASES = {
+  invoice_no: ["رقم الفاتورة", "رقم الفاتوره", "رقم فاتورة", "رقم المستند", "invoice no", "invoice number", "invoice_no", "invoice"],
+  date: ["التاريخ", "تاريخ", "تاريخ الفاتورة", "date"],
+  customer: ["العميل", "اسم العميل", "العميل / اسم العميل", "customer", "customer name", "customer_name"],
+  code: ["كود الصنف", "كود صنف", "الكود", "كود", "code", "item code", "item_code", "sku"],
+  description: ["الوصف", "وصف الصنف", "وصف السلعة", "البيان", "description", "desc", "item", "item name"],
+  qty: ["الكمية", "الكميه", "كمية", "qty", "quantity"],
+  price: ["السعر", "سعر الوحدة", "سعر", "price", "unit price", "unit_price"],
+  tax_rate: ["نسبة الضريبة", "نسبه الضريبه", "الضريبة", "الضريبه", "نسبة الضريبة %", "ضريبة", "tax rate", "tax_rate", "vat", "vat rate"]
+};
+
+function subHeadNorm_(s) {
+  return String(s == null ? "" : s)
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/\u0649/g, "ي")
+    .replace(/\u0629/g, "ه")
+    .replace(/[\s_\-–—:()%\/\\.،,]+/g, "")
+    .toLowerCase();
+}
+
+/* يربط أعمدة الملف بالأسماء المتوقعة. بيرجع {cols, missing} */
+function subMapHeaders_(headRow) {
+  const norm = (headRow || []).map(subHeadNorm_);
+  const cols = {};
+  Object.keys(SUB_HEAD_ALIASES).forEach(k => {
+    const aliases = SUB_HEAD_ALIASES[k].map(subHeadNorm_);
+    const idx = norm.findIndex(h => aliases.includes(h));
+    if (idx >= 0) cols[k] = idx;
+  });
+  const missing = ["invoice_no", "date", "customer", "code", "description", "qty", "price", "tax_rate"].filter(k => cols[k] === undefined);
+  return { cols, missing };
+}
+
+function subNumSafe_(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  const s = String(v)
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[\u066B\u066C,\s\u00A0]/g, "");
+  if (s === "") return null;
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+}
+
+/* قراءة ملف الإكسل اللي المستخدم ملاه → صفوف جاهزة للاستيراد */
+async function subRowsFromFile(file) {
+  const matrix = await readXlsx(file);
+  if (!matrix || !matrix.length) throw new Error("الملف فاضي — مفيش حتى صف عناوين");
+  const { cols, missing } = subMapHeaders_(matrix[0]);
+  if (missing.length) {
+    const names = { invoice_no: "رقم الفاتورة", date: "التاريخ", customer: "العميل", code: "كود الصنف", description: "الوصف", qty: "الكمية", price: "السعر", tax_rate: "نسبة الضريبة" };
+    throw new Error("الملف ناقصه أعمدة: " + missing.map(k => "«" + names[k] + "»").join("، ") + ". نزّل النموذج الفاضي واملا الأعمدة بنفس العناوين.");
+  }
+  const get = (r, k) => {
+    const i = cols[k];
+    const v = r[i];
+    return v === null || v === undefined ? "" : String(v).trim();
+  };
+  const rows = [];
+  for (let i = 1; i < matrix.length; i++) {
+    const r = matrix[i] || [];
+    if (!r.some(v => String(v == null ? "" : v).trim() !== "")) continue;
+    rows.push({
+      row: i + 1,
+      invoice_no: get(r, "invoice_no"), date: get(r, "date"), customer: get(r, "customer"),
+      code: get(r, "code"), description: get(r, "description"),
+      qty: get(r, "qty"), price: get(r, "price"), tax_rate: get(r, "tax_rate")
+    });
+  }
+  return rows;
+}
+
+/* تاريخ من نص → yyyy-MM-dd أو "" (نفس منطق السيرفر، للفحص السريع في المتصفح) */
+function subDateSafe_(v) {
+  const s = String(v == null ? "" : v)
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .trim();
+  if (!s) return "";
+  let y, mo, d;
+  let m = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s);
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else {
+    m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/.exec(s);
+    if (m) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  }
+  if (y === undefined) {
+    if (/^\d{5}$/.test(s)) return excelDate(s);
+    return "";
+  }
+  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 2000 && y <= 2100)) return "";
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (isNaN(t.getTime()) || t.getUTCMonth() !== mo - 1) return "";
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/* بصمة البند: نفس المحتوى = نفس البند (بتمنع التكرار وقت الاستيراد) */
+function subFingerprint_(invKey, l) {
+  return [invKey, String(l.code || "").trim().toLowerCase(), String(l.description || "").trim().toLowerCase(),
+    round2(num(l.qty)), round2(num(l.price)), round2(num(l.tax_rate))].join("|");
+}
+
+/* صف المثال اللي جوه النموذج بالظبط؟ */
+function subIsExampleRow_(r) {
+  const same = (a, b) => String(a == null ? "" : a).trim().toLowerCase() === String(b == null ? "" : b).trim().toLowerCase();
+  return same(r.invoice_no, SUB_EXAMPLE.invoice_no) && same(r.customer, SUB_EXAMPLE.customer) &&
+    same(r.code, SUB_EXAMPLE.code) && same(r.description, SUB_EXAMPLE.description) &&
+    subNumSafe_(r.qty) === SUB_EXAMPLE.qty && subNumSafe_(r.price) === SUB_EXAMPLE.price && subNumSafe_(r.tax_rate) === SUB_EXAMPLE.tax_rate;
+}
+
+/* ---------- النموذج الفاضي ---------- */
+function subDownloadTemplate() {
+  const rows = [
+    SUB_HEAD.slice(),
+    [SUB_EXAMPLE.invoice_no, todayISO(), SUB_EXAMPLE.customer, SUB_EXAMPLE.code, SUB_EXAMPLE.description, SUB_EXAMPLE.qty, SUB_EXAMPLE.price, SUB_EXAMPLE.tax_rate]
+  ];
+  exportXlsx(`نموذج-فواتير-فرعية-${todayISO()}.xlsx`, rows, SUB_TEMPLATE_SHEET, SUB_HEAD_WIDTHS);
+}
+
+/* ---------- تصدير ETA: نفس كود التصدير الأساسي بالظبط، بس من الفواتير الفرعية ---------- */
+async function subExportEta() {
+  const r = await api("subRows", {});
+  const rows = (r && r.rows) || [];
+  if (!rows.length) throw new Error("مفيش فواتير فرعية للتصدير");
+  exportXlsx(`ETA-فرعية-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "فواتير", ETA_WIDTHS);
+  return rows.length;
+}
+
+/* وقت مختصر للعرض: 12/12/2026 16:18 */
+function subStamp_(v) {
+  const s = String(v == null ? "" : v);
+  const d = s.slice(0, 10), t = s.slice(11, 16);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return s;
+  return fmtDate(d) + (t ? " " + t : "");
+}
+
+/* ---------- عرض فاتورة فرعية ---------- */
+function subDetail(inv, onChanged) {
+  const lines = inv.lines || [];
+  openSheet(`<div class="sheet-head"><h3>${esc(inv.invoice_no)} — ${esc(inv.customer_name || "")}</h3>
+      <button class="icon-btn" data-close>${icon("x")}</button></div>
+    <div class="row" style="gap:6px;margin-bottom:12px">
+      <span class="badge info">${esc(fmtDate(inv.date))}</span>
+      <span class="badge ${inv.customer_type === "company" ? "ok" : "mute"}">${inv.customer_type === "company" ? "شركة" : "فرد"}</span>
+      <span class="badge mute">${inv.source === "import" ? "مستوردة من إكسل" : "مكتوبة بالإيد"}</span>
+      ${inv.status === "cancelled" ? `<span class="badge bad">ملغاة</span>` : ""}
+      ${inv.customer_tax_no ? `<span class="badge mute ltr">${esc(inv.customer_tax_no)}</span>` : ""}
+    </div>
+    ${inv.governorate || inv.customer_address ? `<p class="small muted">${esc([inv.governorate, inv.customer_address].filter(Boolean).join(" — "))}</p>` : ""}
+    <div class="table-wrap" style="max-height:300px;overflow:auto;margin-top:8px">
+      <table class="sub-line-table"><thead><tr><th style="width:7%">#</th><th style="width:19%">الكود</th><th style="width:27%">الوصف</th><th class="num" style="width:13%">كمية</th><th class="num" style="width:14%">سعر</th><th class="num" style="width:20%">الإجمالي</th></tr></thead>
+      <tbody>${lines.map((l, i) => `<tr><td class="num">${i + 1}</td><td class="ltr">${esc(l.code || "")}</td>
+        <td>${esc(l.description || "")}<div class="tiny muted">ضريبة ${num(l.tax_rate)}%</div></td><td class="num">${num(l.qty)}</td><td class="num">${money(l.price)}</td>
+        <td class="num">${money(l.total)}</td></tr>`).join("")}</tbody></table>
+    </div>
+    <div class="card tight" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between"><span class="muted small">الإجمالي قبل الضريبة</span><span class="num">${money(inv.subtotal)}</span></div>
+      <div class="row" style="justify-content:space-between"><span class="muted small">الضريبة</span><span class="num">${money(inv.vat_amount)}</span></div>
+      <div class="row" style="justify-content:space-between"><strong>الإجمالي</strong><strong class="num">${money(inv.total)}</strong></div>
+    </div>
+    ${inv.notes ? `<p class="small muted" style="margin-top:10px">${esc(inv.notes)}</p>` : ""}
+    ${inv.status === "cancelled" ? `<div class="card tight" style="margin-top:10px;border-color:var(--danger);background:var(--danger-soft)">
+        <div class="small"><strong>ملغاة</strong>${inv.cancelled_at ? ` — ${esc(subStamp_(inv.cancelled_at))}` : ""}</div>
+        ${inv.cancel_reason ? `<div class="small">السبب: ${esc(inv.cancel_reason)}</div>` : ""}
+        <div class="tiny muted" style="margin-top:4px">الفاتورة مش محسوبة في الإجماليات ومش بتتصدّر لـ ETA.</div>
+      </div>` : ""}
+    <div class="row sheet-foot" style="gap:8px">
+      ${inv.status === "cancelled" ? "" : `<button class="btn btn-danger" id="sub-cancel" style="flex:0 0 auto">${icon("x")} إلغاء الفاتورة</button>`}
+      <button class="btn" data-close style="flex:1">تمام</button>
+    </div>`);
+
+  const cancelBtn = $("#sub-cancel");
+  if (cancelBtn) cancelBtn.onclick = async () => {
+    const reason = await confirmDlg({
+      title: "إلغاء الفاتورة " + inv.invoice_no,
+      message: "الفاتورة هتفضل محفوظة بحالة «ملغاة» وتخرج من الإجماليات ومن تصدير ETA. الفواتير الأساسية والمخزون والأرصدة مابيتأثروش خالص.",
+      okText: "تأكيد الإلغاء",
+      noText: "رجوع",
+      danger: true,
+      input: true,
+      inputLabel: "سبب الإلغاء (اختياري)",
+      placeholder: "مثال: استيراد بالغلط"
+    });
+    if (reason === null) return;
+    try {
+      await api("subCancel", { id: inv.id, reason: reason === true ? "" : reason });
+      closeOverlay();
+      toast("اتلغت الفاتورة " + inv.invoice_no, "ok");
+      if (onChanged) await onChanged();
+    } catch (e) { toast(e.message || "تعذر الإلغاء", "err"); }
+  };
+}
+
+/* ---------- نموذج الإضافة بالإيد ---------- */
+function subAddForm(onDone, suggestNo) {
+  const form = {
+    date: todayISO(), invoice_no: "", customer_name: "", customer_tax_no: "",
+    customer_type: "individual", governorate: "", customer_address: "", notes: ""
+  };
+  const blank = () => ({ code: "", description: "", qty: 1, price: 0, tax_rate: num(state.settings.default_vat || 14) });
+  let lines = [blank()];
+  const lineTotal = l => round2(num(l.qty) * num(l.price) * (1 + num(l.tax_rate) / 100));
+
+  function draw() {
+    openSheet(`<div class="sheet-head"><h3>فاتورة فرعية جديدة</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+      <p class="tiny muted" style="margin-bottom:10px">دي سلسلة لوحدها — مابتنقصش مخزون ومابتدخلش في أرصدة العملاء ولا في ترقيم الفواتير الأساسية.</p>
+      <div class="grid cols-2">
+        <div class="field"><label>التاريخ *</label><input class="input ltr" type="date" id="sb-date" value="${esc(form.date)}"></div>
+        <div class="field"><label>رقم الفاتورة</label><input class="input ltr" id="sb-no" value="${esc(form.invoice_no)}" placeholder="سيبها فاضية = ${esc(suggestNo || "تلقائي")}"></div>
+        <div class="field" style="grid-column:1/-1"><label>اسم العميل *</label><input class="input" id="sb-cust" value="${esc(form.customer_name)}" placeholder="اسم العميل زي ما تحب يطلع في الملف"></div>
+        <div class="field"><label>الرقم الضريبي للعميل</label><input class="input ltr" id="sb-tax" value="${esc(form.customer_tax_no)}"></div>
+        <div class="field"><label>النوع</label><select class="select" id="sb-type">
+          <option value="individual" ${form.customer_type === "individual" ? "selected" : ""}>فرد</option>
+          <option value="company" ${form.customer_type === "company" ? "selected" : ""}>شركة</option></select></div>
+        <div class="field"><label>المحافظة</label><input class="input" id="sb-gov" value="${esc(form.governorate)}"></div>
+        <div class="field"><label>العنوان</label><input class="input" id="sb-addr" value="${esc(form.customer_address)}"></div>
+        <div class="field" style="grid-column:1/-1"><label>ملاحظات</label><input class="input" id="sb-notes" value="${esc(form.notes)}"></div>
+      </div>
+      <div style="margin-top:14px"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong class="small">البنود</strong>
+        <button class="btn btn-sm btn-ghost" id="sb-add-line">${icon("plus")} بند</button>
+      </div>
+      <div id="sb-lines"></div></div>
+      <div class="card tight" id="sb-totals" style="margin-top:4px"></div>
+      <div class="row sheet-foot" style="margin-top:12px">
+        <button class="btn btn-primary" id="sb-save" style="flex:1">حفظ الفاتورة</button>
+        <button class="btn" data-close>إلغاء</button>
+      </div>`);
+    renderLines();
+    bindHead();
+    $("#sb-add-line").onclick = () => { lines.push(blank()); renderLines(); };
+    $("#sb-save").onclick = save;
+  }
+
+  function bindHead() {
+    const map = { "sb-date": "date", "sb-no": "invoice_no", "sb-cust": "customer_name", "sb-tax": "customer_tax_no", "sb-type": "customer_type", "sb-gov": "governorate", "sb-addr": "customer_address", "sb-notes": "notes" };
+    Object.keys(map).forEach(id => {
+      const el = $("#" + id);
+      if (el) el.oninput = el.onchange = () => { form[map[id]] = el.value; };
+    });
+  }
+
+  function renderLines() {
+    const box = $("#sb-lines");
+    if (!box) return;
+    box.innerHTML = lines.map((l, i) => `<div class="line-card" data-i="${i}">
+      <div class="line-top"><span class="line-no">${i + 1}</span>
+        <div style="flex:1"></div>
+        ${lines.length > 1 ? `<button class="icon-btn" data-del="${i}" aria-label="حذف البند">${icon("trash")}</button>` : ""}</div>
+      <div class="sub-line">
+        <div class="field"><label>كود الصنف</label><input class="input ltr" data-f="code" data-i="${i}" value="${esc(l.code)}"></div>
+        <div class="field"><label>الوصف</label><input class="input" data-f="description" data-i="${i}" value="${esc(l.description)}"></div>
+        <div class="sub-line-nums">
+          <div class="field"><label>الكمية</label><input class="input num" type="number" step="0.01" min="0" data-f="qty" data-i="${i}" value="${num(l.qty)}"></div>
+          <div class="field"><label>السعر</label><input class="input num" type="number" step="0.01" min="0" data-f="price" data-i="${i}" value="${num(l.price)}"></div>
+          <div class="field"><label>الضريبة %</label><input class="input num" type="number" step="0.01" min="0" data-f="tax_rate" data-i="${i}" value="${num(l.tax_rate)}"></div>
+        </div>
+      </div>
+      <div class="line-total"><span class="muted">إجمالي البند (مع الضريبة)</span><span class="num">${money(lineTotal(l))}</span></div>
+    </div>`).join("");
+    $$("[data-f]", box).forEach(inp => {
+      inp.oninput = () => {
+        const i = +inp.dataset.i, f = inp.dataset.f;
+        lines[i][f] = f === "code" || f === "description" ? inp.value : num(inp.value);
+        const card = inp.closest(".line-card");
+        const t = card && card.querySelector(".line-total .num");
+        if (t) t.textContent = money(lineTotal(lines[i]));
+        drawTotals();
+      };
+    });
+    $$("[data-del]", box).forEach(b => b.onclick = () => { lines.splice(+b.dataset.del, 1); if (!lines.length) lines.push(blank()); renderLines(); });
+    drawTotals();
+  }
+
+  function drawTotals() {
+    const box = $("#sb-totals");
+    if (!box) return;
+    const sub = round2(lines.reduce((s, l) => s + num(l.qty) * num(l.price), 0));
+    const vat = round2(lines.reduce((s, l) => s + num(l.qty) * num(l.price) * num(l.tax_rate) / 100, 0));
+    box.innerHTML = `<div class="row" style="justify-content:space-between"><span class="muted small">قبل الضريبة</span><span class="num">${money(sub)}</span></div>
+      <div class="row" style="justify-content:space-between"><span class="muted small">الضريبة</span><span class="num">${money(vat)}</span></div>
+      <div class="row" style="justify-content:space-between"><strong>الإجمالي</strong><strong class="num">${money(round2(sub + vat))}</strong></div>`;
+  }
+
+  async function save() {
+    const payload = {
+      invoice: Object.assign({}, form),
+      lines: lines.filter(l => (l.code || l.description) && num(l.qty) > 0)
+    };
+    if (!payload.invoice.customer_name.trim()) return toast("اكتب اسم العميل", "err");
+    if (!payload.lines.length) return toast("أضف بنداً واحداً على الأقل", "err");
+    const btn = $("#sb-save");
+    btn.disabled = true; btn.textContent = "جارٍ الحفظ…";
+    try {
+      const r = await api("subSave", payload);
+      closeOverlay();
+      toast("اتحفظت الفاتورة " + r.invoice.invoice_no, "ok");
+      if (onDone) await onDone();
+    } catch (e) {
+      toast(e.message || "تعذر الحفظ", "err");
+      btn.disabled = false; btn.textContent = "حفظ الفاتورة";
+    }
+  }
+
+  draw();
+}
+
+/* ---------- نتيجة الاستيراد ---------- */
+function subImportResultSheet(res, fileName, onDone) {
+  const errs = res.errors || [];
+  openSheet(`<div class="sheet-head"><h3>نتيجة الاستيراد</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+    <p class="tiny muted ltr" style="direction:ltr;text-align:left">${esc(fileName || "")}</p>
+    <div class="row" style="gap:6px;margin-bottom:12px;flex-wrap:wrap">
+      <span class="badge ok">${res.added_invoices || 0} فاتورة جديدة</span>
+      <span class="badge ok">${res.added_lines || 0} بند</span>
+      ${res.updated_invoices ? `<span class="badge info">${res.updated_invoices} فاتورة اتضاف لها بنود</span>` : ""}
+      ${res.skipped_lines ? `<span class="badge mute">${res.skipped_lines} بند موجود قبل كده (اتخطى)</span>` : ""}
+      <span class="badge ${errs.length ? "bad" : "mute"}">${errs.length} صف فيه مشكلة</span>
+    </div>
+    ${errs.length ? `<div class="table-wrap" style="max-height:260px;overflow:auto"><table>
+        <thead><tr><th style="width:70px">الصف</th><th>المشكلة</th></tr></thead>
+        <tbody>${errs.map(e => `<tr><td class="num">${num(e.row)}</td><td class="small">${esc(e.message)}</td></tr>`).join("")}</tbody>
+      </table></div>
+      <p class="small" style="margin-top:10px">الصفوف اللي فيها مشكلة مادخلتش خالص. صحّحها في الملف واستورد تاني — اللي دخل قبل كده مش هيتكرر.</p>`
+      : `<p class="small">كل الصفوف دخلت تمام.</p>`}
+    <div class="row sheet-foot"><button class="btn btn-primary" id="sub-res-ok" style="flex:1">تمام</button></div>`);
+  $("#sub-res-ok").onclick = async () => { closeOverlay(); if (onDone) await onDone(); };
+}
+
+/* ---------- الشاشة ---------- */
+VIEWS.subsidiary = async function (view) {
+  let q = "";
+  let data = { setup: { ok: false, message: "جارٍ التحميل" }, invoices: [], settings: {} };
+
+  view.innerHTML = `${head("النظام الفرعي", `
+      <button class="btn btn-sm btn-ghost" id="sub-tpl">${icon("download")} نموذج فاضي</button>
+      <button class="btn btn-sm btn-ghost" id="sub-import">${icon("file")} استيراد إكسل</button>
+      <button class="btn btn-sm" id="sub-eta">${icon("download")} تصدير ETA</button>
+      <button class="btn btn-primary btn-sm" id="sub-add">${icon("plus")} فاتورة فرعية</button>`)}
+    <input type="file" id="sub-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden">
+    <div id="sub-body"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>`;
+
+  async function reload() {
+    try {
+      const r = await api("subList", {});
+      data = { setup: r.setup || { ok: true, missing: [], message: "" }, invoices: r.invoices || [], settings: r.settings || {}, next_no: r.next_no || "" };
+    } catch (e) {
+      data = { setup: { ok: false, message: e.message || "تعذر تحميل بيانات النظام الفرعي" }, invoices: [], settings: {} };
+    }
+    draw();
+  }
+
+  function draw() {
+    const box = $("#sub-body");
+    if (!box) return;
+    if (!data.setup.ok) {
+      box.innerHTML = `<div class="card" style="border-color:var(--warn);background:var(--warn-soft)">
+          <h3 style="margin-bottom:6px">${icon("alert")} النظام الفرعي محتاج تجهيز</h3>
+          <p class="small">${esc(data.setup.message || "شيتات النظام الفرعي مش موجودة.")}</p>
+          <button class="btn btn-primary btn-sm" id="sub-setup" style="margin-top:10px">تجهيز شيتات النظام الفرعي</button>
+        </div>`;
+      const b = $("#sub-setup");
+      if (b) b.onclick = async () => {
+        b.disabled = true; b.textContent = "جارٍ التجهيز…";
+        try { const r = await api("subSetup", {}); toast(r.setup && r.setup.ok ? "اتجهّزت الشيتات" : "لسه فيه حاجة ناقصة", r.setup && r.setup.ok ? "ok" : "err"); await reload(); }
+        catch (e) { toast(e.message || "تعذر التجهيز", "err"); b.disabled = false; b.textContent = "تجهيز شيتات النظام الفرعي"; }
+      };
+      return;
+    }
+    const all = data.invoices || [];
+    const active = all.filter(i => i.status !== "cancelled");
+    const cancelled = all.length - active.length;
+    const list = all.filter(i => !q || ((i.invoice_no || "") + " " + (i.customer_name || "")).toLowerCase().includes(q.toLowerCase()));
+    const sumSub = round2(active.reduce((s, i) => s + num(i.subtotal), 0));
+    const sumVat = round2(active.reduce((s, i) => s + num(i.vat_amount), 0));
+    const sumTot = round2(active.reduce((s, i) => s + num(i.total), 0));
+    box.innerHTML = `
+      <div class="kpis">
+        ${kpi("فواتير فرعية", String(active.length), cancelled ? `${cancelled} ملغاة مش محسوبة` : "سلسلة مستقلة عن الفواتير الأساسية")}
+        ${kpi("قبل الضريبة", money(sumSub))}
+        ${kpi("الضريبة", money(sumVat))}
+        ${kpi("الإجمالي", money(sumTot))}
+      </div>
+      <div class="toolbar">
+        <div class="searchbox">${icon("search")}<input class="input" id="sub-q" placeholder="رقم الفاتورة أو العميل" value="${esc(q)}"></div>
+      </div>
+      <div id="sub-list"></div>`;
+    const qEl = $("#sub-q");
+    if (qEl) qEl.oninput = debounce(() => { q = qEl.value; drawList(list); }, 160);
+    drawList(list);
+  }
+
+  function drawList(list) {
+    const box = $("#sub-list");
+    if (!box) return;
+    const cancelled = list.filter(i => i.status === "cancelled").length;
+    if (!list.length) {
+      box.innerHTML = emptyState("invoice", q ? "مفيش نتائج" : "مفيش فواتير فرعية",
+        q ? "جرّب كلمة تانية" : "ابدأ بفاتورة بالإيد، أو نزّل النموذج واملا الفواتير واستوردها",
+        q ? "" : `<button class="btn btn-primary btn-sm" id="sub-empty-add" style="margin-top:10px">${icon("plus")} فاتورة فرعية</button>`);
+      const b = $("#sub-empty-add");
+      if (b) b.onclick = () => subAddForm(reload, data.next_no);
+      return;
+    }
+    box.innerHTML = `<div class="grid cols-2">${list.map(i => `<div class="list-item" data-open="${esc(i.id)}">
+        <div class="li-main" style="cursor:pointer">
+          <div class="li-title">${esc(i.customer_name || "—")}</div>
+          <div class="li-sub"><span class="ltr">${esc(i.invoice_no || "")}</span> • ${esc(fmtDate(i.date))} • ${(i.lines || []).length} بند${i.source === "import" ? " • من إكسل" : ""}</div>
+        </div>
+        <div class="li-side"><div class="li-amount num" ${i.status === "cancelled" ? 'style="text-decoration:line-through;color:var(--muted)"' : ""}>${money(i.total)}</div>
+          ${i.status === "cancelled" ? `<div class="badge bad">ملغاة</div>` : `<div class="tiny muted">${i.customer_type === "company" ? "شركة" : "فرد"}</div>`}</div>
+      </div>`).join("")}</div>
+      <p class="tiny muted center" style="margin-top:10px">${list.length} فاتورة${cancelled ? ` — منها ${cancelled} ملغاة` : ""}</p>`;
+    $$("[data-open]", box).forEach(el => el.onclick = () => {
+      const inv = (data.invoices || []).find(x => String(x.id) === String(el.dataset.open));
+      if (inv) subDetail(inv, reload);
+    });
+  }
+
+  $("#sub-tpl").onclick = () => { subDownloadTemplate(); toast("النموذج اتحمّل — امسح صف المثال أو عدّله قبل الاستيراد", "ok"); };
+  $("#sub-add").onclick = () => subAddForm(reload, data.next_no);
+  $("#sub-import").onclick = () => $("#sub-file").click();
+  $("#sub-file").onchange = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/\.xlsx$/i.test(file.name || "")) return toast("اختار ملف إكسل (.xlsx) — نزّل النموذج لو محتاج", "err");
+    let rows;
+    try { rows = await subRowsFromFile(file); }
+    catch (err) { return toast(err.message || "تعذر قراءة الملف", "err"); }
+    if (!rows.length) return toast("الملف مفيش فيه صفوف تحت العناوين", "err");
+    const example = rows.filter(subIsExampleRow_);
+    rows = rows.filter(r => !subIsExampleRow_(r));
+    try {
+      toast("جارٍ الاستيراد…", "");
+      const res = await api("subImport", { rows });
+      if (example.length) {
+        res.errors = (res.errors || []).concat(example.map(r => ({ row: r.row, message: "ده صف المثال اللي جاي في النموذج — امسحه أو عدّله قبل الاستيراد، مادخلش." })));
+      }
+      subImportResultSheet(res, file.name, reload);
+    } catch (err) {
+      toast(err.message || "تعذر الاستيراد", "err");
+    }
+  };
+  $("#sub-eta").onclick = async () => {
+    const b = $("#sub-eta"); const lb = b.innerHTML;
+    b.disabled = true; b.textContent = "جارٍ التصدير…";
+    try {
+      const n = await subExportEta();
+      toast(`اتصدّر ${n} سطر في ملف ETA — ورقة «فواتير» بنفس أعمدة المنصة`, "ok");
+    } catch (e) { toast(e.message || "تعذر التصدير", "err"); }
+    finally { b.disabled = false; b.innerHTML = lb; }
+  };
+
+  await reload();
+};
 
 /* ---------- تسجيل الـ Service Worker (تثبيت + عمل بدون إنترنت) ---------- */
 if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
