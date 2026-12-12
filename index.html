@@ -1324,6 +1324,40 @@ const Mock = {
     return { no: p + n, serial: n };
   },
   cust(id) { return this.db.customers.find(c => c.id === id) || {}; },
+  /* آخر رقم فاتورة ضريبية في الدفاتر الأساسية (نفس منطق السيرفر: tax_invoice_no + tax_serial_last) */
+  subLastTax() {
+    let max = 0;
+    (this.db.invoices || []).forEach(i => {
+      const m = String(i.tax_invoice_no == null ? "" : i.tax_invoice_no).trim().match(/^\(?\s*(\d{1,12})/);
+      if (m) max = Math.max(max, Number(m[1]));
+    });
+    return Math.max(max, num(this.db.settings.tax_serial_last));
+  },
+  subNextEta(taken) {
+    const used = taken || {};
+    (this.db.subInvoices || []).forEach(i => { if (i.eta_no) used[String(i.eta_no)] = true; });
+    let n = this.subLastTax();
+    do { n += 1; } while (used[String(n)]);
+    used[String(n)] = true;
+    return String(n);
+  },
+  subEtaWarns() {
+    const main = {};
+    (this.db.invoices || []).forEach(i => {
+      const t = String(i.tax_invoice_no == null ? "" : i.tax_invoice_no).trim();
+      if (t) main[t] = true;
+    });
+    const seen = {}, out = {};
+    (this.db.subInvoices || []).forEach(i => {
+      if (i.status === "cancelled") return;
+      const e = String(i.eta_no || "").trim();
+      if (!e) { out[i.id] = "empty"; return; }
+      if (main[e]) out[i.id] = "main";
+      if (seen[e]) { if (!out[i.id]) out[i.id] = "dup"; if (!out[seen[e]]) out[seen[e]] = "dup"; }
+      else seen[e] = i.id;
+    });
+    return out;
+  },
   inv(id) { return this.db.invoices.find(i => i.id === id); },
   recalc(inv) {
     const t = computeInvoice(inv, inv.lines);
@@ -1769,10 +1803,14 @@ const Mock = {
         const invs = (db.subInvoices || []).slice()
           .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.serial) - num(a.serial)))
           .map(i => Object.assign({}, i, { lines: (i.lines || []).slice() }));
+        const warns = this.subEtaWarns();
+        invs.forEach(i => { i.eta_warn = warns[i.id] || ""; });
         return ok({
           setup: { ok: true, missing: [], message: "" }, invoices: invs,
           settings: { sub_prefix: "SUB-", sub_next_serial: String(db.subSerial || 1), default_vat: String(db.settings.default_vat || 14) },
-          next_no: "SUB-" + String(db.subSerial || 1).padStart(4, "0")
+          next_no: "SUB-" + String(db.subSerial || 1).padStart(4, "0"),
+          next_eta_no: this.subNextEta({}),
+          last_tax_no: this.subLastTax()
         });
       }
       case "subSave": {
@@ -1783,7 +1821,8 @@ const Mock = {
         const no = String(input.invoice_no || "").trim() || ("SUB-" + String(db.subSerial || 1).padStart(4, "0"));
         if ((db.subInvoices || []).some(i => String(i.invoice_no).toLowerCase() === no.toLowerCase())) err("رقم الفاتورة " + no + " مستخدم بالفعل في النظام الفرعي");
         const inv = {
-          id: uid("sub"), invoice_no: no, serial: num(no.replace(/\D/g, "")), date: input.date || todayISO(),
+          id: uid("sub"), invoice_no: no, serial: num(no.replace(/\D/g, "")),
+          eta_no: String(input.eta_no || "").trim() || this.subNextEta({}), date: input.date || todayISO(),
           customer_name: String(input.customer_name).trim(), customer_tax_no: input.customer_tax_no || "",
           customer_type: input.customer_type === "company" ? "company" : "individual",
           customer_address: input.customer_address || "", governorate: input.governorate || "", notes: input.notes || "",
@@ -1826,8 +1865,9 @@ const Mock = {
           if (rate === null || rate < 0 || rate > 100) bad.push("نسبة الضريبة لازم تكون رقم من 0 لـ 100");
           if (bad.length) { errors.push({ row, message: bad.join("، ") }); return; }
           const key = no ? "no|" + no.toLowerCase() : "auto|" + date + "|" + customer.toLowerCase();
-          if (!groups[key]) { groups[key] = { key, invoice_no: no, date, customer, rows: [] }; order.push(key); }
+          if (!groups[key]) { groups[key] = { key, invoice_no: no, date, customer, eta_no: String(r.eta_no || "").trim(), rows: [] }; order.push(key); }
           const g = groups[key];
+          if (!g.eta_no && r.eta_no) g.eta_no = String(r.eta_no).trim();
           if (g.date !== date || g.customer.toLowerCase() !== customer.toLowerCase()) {
             errors.push({ row, message: "الفاتورة " + (no || "(بدون رقم)") + " مكتوبة بتواريخ أو عملاء مختلفين في نفس الملف" });
             return;
@@ -1835,6 +1875,7 @@ const Mock = {
           g.rows.push({ row, code, description: desc, qty: round2(qty), price: round2(price), tax_rate: round2(rate) });
         });
         let addedInv = 0, addedLines = 0, skipped = 0, updatedInv = 0;
+        const etaTaken = {};
         order.forEach(key => {
           const g = groups[key];
           if (!g.rows.length) return;
@@ -1846,12 +1887,14 @@ const Mock = {
             return;
           }
           const inv = target || {
-            id: uid("sub"), invoice_no: g.invoice_no || ("SUB-" + String(db.subSerial || 1).padStart(4, "0")), date: g.date,
+            id: uid("sub"), invoice_no: g.invoice_no || ("SUB-" + String(db.subSerial || 1).padStart(4, "0")),
+            eta_no: String(g.eta_no || "").trim() || this.subNextEta(etaTaken), date: g.date,
             customer_name: g.customer, customer_tax_no: "", customer_type: "individual", customer_address: "",
             governorate: "", notes: "", source: "import", status: "active", cancel_reason: "", cancelled_at: "", lines: [], subtotal: 0, vat_amount: 0, total: 0,
             created_at: new Date().toISOString()
           };
           inv.serial = num(String(inv.invoice_no).replace(/\D/g, ""));
+          if (inv.eta_no) etaTaken[String(inv.eta_no)] = true;
           const have = {};
           (inv.lines || []).forEach(l => have[subFingerprint_(inv.invoice_no, l)] = true);
           const fresh = [];
@@ -1885,12 +1928,23 @@ const Mock = {
         this.save();
         return ok({ invoice: inv });
       }
+      case "subSetEtaNo": {
+        const inv = (db.subInvoices || []).find(i => String(i.id) === String(p.id));
+        if (!inv) err("الفاتورة غير موجودة");
+        if (inv.status === "cancelled") err("الفاتورة ملغاة — مافيش رقم منصة لفاتورة ملغاة");
+        inv.eta_no = String(p.eta_no == null ? "" : p.eta_no).trim();
+        this.save();
+        const warns = this.subEtaWarns();
+        return ok({ invoice: inv, eta_warn: warns[inv.id] || "" });
+      }
       case "subRows": {
         const out = [];
+        const missing = (db.subInvoices || []).filter(i => i.status !== "cancelled" && !String(i.eta_no || "").trim());
+        if (missing.length) err("فيه فاتورة فرعية من غير «رقم المنصة»: " + missing.map(i => i.invoice_no).join("، ") + " — افتحها وحدّد الرقم قبل التصدير.");
         (db.subInvoices || []).slice()
           .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.serial) - num(a.serial)))
           .forEach(i => { if (i.status === "cancelled") return; (i.lines || []).forEach(l => out.push({
-            invoice_no: i.invoice_no, internal_no: i.invoice_no, po_no: "", doc_type: "invoice",
+            invoice_no: i.eta_no, internal_no: i.invoice_no, po_no: "", doc_type: "invoice",
             receiver_type: i.customer_type === "company" ? "شركة" : "فرد",
             receiver_tax: i.customer_tax_no || "", receiver_name: i.customer_name || "",
             code: l.code, description: l.description, unit: l.unit_code || "EA",
@@ -5510,11 +5564,11 @@ VIEWS.settings = async function (view) {
    ========================================================= */
 
 /* أعمدة ملف الاستيراد، بالترتيب اللي المستخدم بيملاه */
-const SUB_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "كود الصنف", "الوصف", "الكمية", "السعر", "نسبة الضريبة"];
-const SUB_HEAD_WIDTHS = [16, 14, 26, 14, 32, 10, 10, 12];
+const SUB_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "كود الصنف", "الوصف", "الكمية", "السعر", "نسبة الضريبة", "رقم المنصة"];
+const SUB_HEAD_WIDTHS = [16, 14, 26, 14, 32, 10, 10, 12, 14];
 const SUB_TEMPLATE_SHEET = "الفواتير الفرعية";
 /* صف المثال اللي جوه النموذج — لو اتستورد زي ما هو بنرفضه برسالة واضحة بدل ما ندخّل فاتورة وهمية */
-const SUB_EXAMPLE = { invoice_no: "SUB-0001", customer: "شركة الدلتا للتوزيع", code: "SKU-1001", description: "زيت ذرة 1 لتر", qty: 24, price: 72, tax_rate: 14 };
+const SUB_EXAMPLE = { invoice_no: "SUB-0001", customer: "شركة الدلتا للتوزيع", code: "SKU-1001", description: "زيت ذرة 1 لتر", qty: 24, price: 72, tax_rate: 14, eta_no: "429" };
 
 /* العناوين اللي بنقبلها في كل عمود (بعد توحيد الحروف) */
 const SUB_HEAD_ALIASES = {
@@ -5525,7 +5579,8 @@ const SUB_HEAD_ALIASES = {
   description: ["الوصف", "وصف الصنف", "وصف السلعة", "البيان", "description", "desc", "item", "item name"],
   qty: ["الكمية", "الكميه", "كمية", "qty", "quantity"],
   price: ["السعر", "سعر الوحدة", "سعر", "price", "unit price", "unit_price"],
-  tax_rate: ["نسبة الضريبة", "نسبه الضريبه", "الضريبة", "الضريبه", "نسبة الضريبة %", "ضريبة", "tax rate", "tax_rate", "vat", "vat rate"]
+  tax_rate: ["نسبة الضريبة", "نسبه الضريبه", "الضريبة", "الضريبه", "نسبة الضريبة %", "ضريبة", "tax rate", "tax_rate", "vat", "vat rate"],
+  eta_no: ["رقم المنصة", "رقم منصه", "رقم الفاتورة الضريبية", "الرقم الضريبي للفاتورة", "eta no", "eta_no", "eta number", "tax no", "tax_no"]
 };
 
 function subHeadNorm_(s) {
@@ -5573,6 +5628,7 @@ async function subRowsFromFile(file) {
   }
   const get = (r, k) => {
     const i = cols[k];
+    if (i === undefined) return "";
     const v = r[i];
     return v === null || v === undefined ? "" : String(v).trim();
   };
@@ -5583,6 +5639,7 @@ async function subRowsFromFile(file) {
     rows.push({
       row: i + 1,
       invoice_no: get(r, "invoice_no"), date: get(r, "date"), customer: get(r, "customer"),
+      eta_no: get(r, "eta_no"),
       code: get(r, "code"), description: get(r, "description"),
       qty: get(r, "qty"), price: get(r, "price"), tax_rate: get(r, "tax_rate")
     });
@@ -5632,7 +5689,7 @@ function subIsExampleRow_(r) {
 function subDownloadTemplate() {
   const rows = [
     SUB_HEAD.slice(),
-    [SUB_EXAMPLE.invoice_no, todayISO(), SUB_EXAMPLE.customer, SUB_EXAMPLE.code, SUB_EXAMPLE.description, SUB_EXAMPLE.qty, SUB_EXAMPLE.price, SUB_EXAMPLE.tax_rate]
+    [SUB_EXAMPLE.invoice_no, todayISO(), SUB_EXAMPLE.customer, SUB_EXAMPLE.code, SUB_EXAMPLE.description, SUB_EXAMPLE.qty, SUB_EXAMPLE.price, SUB_EXAMPLE.tax_rate, SUB_EXAMPLE.eta_no]
   ];
   exportXlsx(`نموذج-فواتير-فرعية-${todayISO()}.xlsx`, rows, SUB_TEMPLATE_SHEET, SUB_HEAD_WIDTHS);
 }
@@ -5663,6 +5720,9 @@ function subDetail(inv, onChanged) {
       <span class="badge info">${esc(fmtDate(inv.date))}</span>
       <span class="badge ${inv.customer_type === "company" ? "ok" : "mute"}">${inv.customer_type === "company" ? "شركة" : "فرد"}</span>
       <span class="badge mute">${inv.source === "import" ? "مستوردة من إكسل" : "مكتوبة بالإيد"}</span>
+      <span class="badge ${inv.eta_no ? "info" : "bad"}" id="sub-eta-badge">رقم المنصة: <span class="ltr">${esc(inv.eta_no || "فاضي")}</span></span>
+      ${inv.eta_warn === "dup" ? `<span class="badge bad">رقم مكرر</span>` : ""}
+      ${inv.eta_warn === "main" ? `<span class="badge bad">مستخدم في فاتورة أساسية</span>` : ""}
       ${inv.status === "cancelled" ? `<span class="badge bad">ملغاة</span>` : ""}
       ${inv.customer_tax_no ? `<span class="badge mute ltr">${esc(inv.customer_tax_no)}</span>` : ""}
     </div>
@@ -5684,10 +5744,36 @@ function subDetail(inv, onChanged) {
         ${inv.cancel_reason ? `<div class="small">السبب: ${esc(inv.cancel_reason)}</div>` : ""}
         <div class="tiny muted" style="margin-top:4px">الفاتورة مش محسوبة في الإجماليات ومش بتتصدّر لـ ETA.</div>
       </div>` : ""}
+    ${inv.eta_warn === "dup" ? `<p class="small" style="color:var(--danger);margin-top:8px">رقم المنصة ده مستخدم في فاتورة فرعية تانية — المنصة بترفض التكرار.</p>` : ""}
+    ${inv.eta_warn === "main" ? `<p class="small" style="color:var(--danger);margin-top:8px">رقم المنصة ده مستخدم في فاتورة أساسية في الدفاتر — لازم يكون رقم جديد.</p>` : ""}
     <div class="row sheet-foot" style="gap:8px">
+      ${inv.status === "cancelled" ? "" : `<button class="btn" id="sub-edit-eta" style="flex:0 0 auto">${icon("edit")} رقم المنصة</button>`}
       ${inv.status === "cancelled" ? "" : `<button class="btn btn-danger" id="sub-cancel" style="flex:0 0 auto">${icon("x")} إلغاء الفاتورة</button>`}
       <button class="btn" data-close style="flex:1">تمام</button>
     </div>`);
+
+  const etaBtn = $("#sub-edit-eta");
+  if (etaBtn) etaBtn.onclick = async () => {
+    const v = await confirmDlg({
+      title: "رقم المنصة — " + inv.invoice_no,
+      message: "الرقم اللي بيتكتب في عمود «رقم الفاتورة» في ملف ETA. رقم الفاتورة الداخلي " + inv.invoice_no + " مابيتغيرش ومابيظهرش في الملف.",
+      okText: "حفظ الرقم",
+      noText: "رجوع",
+      input: true,
+      inputLabel: "رقم المنصة",
+      inputValue: String(inv.eta_no || ""),
+      placeholder: "مثال: 429"
+    });
+    if (v === null) return;
+    try {
+      const r = await api("subSetEtaNo", { id: inv.id, eta_no: String(v).trim() });
+      closeOverlay();
+      if (r.eta_warn === "dup") toast("اتحفظ — بس الرقم ده مستخدم في فاتورة فرعية تانية", "err");
+      else if (r.eta_warn === "main") toast("اتحفظ — بس الرقم ده مستخدم في فاتورة أساسية", "err");
+      else toast("اتحفظ رقم المنصة: " + (r.invoice.eta_no || "فاضي"), "ok");
+      if (onChanged) await onChanged();
+    } catch (e) { toast(e.message || "تعذر الحفظ", "err"); }
+  };
 
   const cancelBtn = $("#sub-cancel");
   if (cancelBtn) cancelBtn.onclick = async () => {
@@ -5712,9 +5798,9 @@ function subDetail(inv, onChanged) {
 }
 
 /* ---------- نموذج الإضافة بالإيد ---------- */
-function subAddForm(onDone, suggestNo) {
+function subAddForm(onDone, suggestNo, suggestEta) {
   const form = {
-    date: todayISO(), invoice_no: "", customer_name: "", customer_tax_no: "",
+    date: todayISO(), invoice_no: "", eta_no: String(suggestEta || ""), customer_name: "", customer_tax_no: "",
     customer_type: "individual", governorate: "", customer_address: "", notes: ""
   };
   const blank = () => ({ code: "", description: "", qty: 1, price: 0, tax_rate: num(state.settings.default_vat || 14) });
@@ -5728,6 +5814,8 @@ function subAddForm(onDone, suggestNo) {
         <div class="field"><label>التاريخ *</label><input class="input ltr" type="date" id="sb-date" value="${esc(form.date)}"></div>
         <div class="field"><label>رقم الفاتورة</label><input class="input ltr" id="sb-no" value="${esc(form.invoice_no)}" placeholder="سيبها فاضية = ${esc(suggestNo || "تلقائي")}"></div>
         <div class="field" style="grid-column:1/-1"><label>اسم العميل *</label><input class="input" id="sb-cust" value="${esc(form.customer_name)}" placeholder="اسم العميل زي ما تحب يطلع في الملف"></div>
+        <div class="field"><label>رقم المنصة (اللي بيتصدّر لـ ETA)</label><input class="input ltr" id="sb-eta" value="${esc(form.eta_no)}" placeholder="آخر رقم ضريبي + 1">
+          <span class="tiny muted">مقترح من آخر رقم فاتورة ضريبية في الدفاتر الأساسية. تقدر تغيّره.</span></div>
         <div class="field"><label>الرقم الضريبي للعميل</label><input class="input ltr" id="sb-tax" value="${esc(form.customer_tax_no)}"></div>
         <div class="field"><label>النوع</label><select class="select" id="sb-type">
           <option value="individual" ${form.customer_type === "individual" ? "selected" : ""}>فرد</option>
@@ -5753,7 +5841,7 @@ function subAddForm(onDone, suggestNo) {
   }
 
   function bindHead() {
-    const map = { "sb-date": "date", "sb-no": "invoice_no", "sb-cust": "customer_name", "sb-tax": "customer_tax_no", "sb-type": "customer_type", "sb-gov": "governorate", "sb-addr": "customer_address", "sb-notes": "notes" };
+    const map = { "sb-date": "date", "sb-no": "invoice_no", "sb-eta": "eta_no", "sb-cust": "customer_name", "sb-tax": "customer_tax_no", "sb-type": "customer_type", "sb-gov": "governorate", "sb-addr": "customer_address", "sb-notes": "notes" };
     Object.keys(map).forEach(id => {
       const el = $("#" + id);
       if (el) el.oninput = el.onchange = () => { form[map[id]] = el.value; };
@@ -5863,7 +5951,11 @@ VIEWS.subsidiary = async function (view) {
   async function reload() {
     try {
       const r = await api("subList", {});
-      data = { setup: r.setup || { ok: true, missing: [], message: "" }, invoices: r.invoices || [], settings: r.settings || {}, next_no: r.next_no || "" };
+      data = {
+        setup: r.setup || { ok: true, missing: [], message: "" },
+        invoices: r.invoices || [], settings: r.settings || {},
+        next_no: r.next_no || "", next_eta_no: r.next_eta_no || "", last_tax_no: r.last_tax_no || 0
+      };
     } catch (e) {
       data = { setup: { ok: false, message: e.message || "تعذر تحميل بيانات النظام الفرعي" }, invoices: [], settings: {} };
     }
@@ -5875,7 +5967,7 @@ VIEWS.subsidiary = async function (view) {
     if (!box) return;
     if (!data.setup.ok) {
       box.innerHTML = `<div class="card" style="border-color:var(--warn);background:var(--warn-soft)">
-          <h3 style="margin-bottom:6px">${icon("alert")} النظام الفرعي محتاج تجهيز</h3>
+          <h3 style="margin-bottom:6px"><span style="display:inline-block;width:20px;height:20px;vertical-align:-4px">${icon("alert")}</span> النظام الفرعي محتاج تجهيز</h3>
           <p class="small">${esc(data.setup.message || "شيتات النظام الفرعي مش موجودة.")}</p>
           <button class="btn btn-primary btn-sm" id="sub-setup" style="margin-top:10px">تجهيز شيتات النظام الفرعي</button>
         </div>`;
@@ -5894,7 +5986,13 @@ VIEWS.subsidiary = async function (view) {
     const sumSub = round2(active.reduce((s, i) => s + num(i.subtotal), 0));
     const sumVat = round2(active.reduce((s, i) => s + num(i.vat_amount), 0));
     const sumTot = round2(active.reduce((s, i) => s + num(i.total), 0));
+    const warnList = active.filter(i => i.eta_warn === "dup" || i.eta_warn === "main" || i.eta_warn === "empty");
     box.innerHTML = `
+      ${warnList.length ? `<div class="card" style="border-color:var(--danger);background:var(--danger-soft)">
+        <h3 style="margin-bottom:6px"><span style="display:inline-block;width:20px;height:20px;vertical-align:-4px">${icon("alert")}</span> أرقام منصة محتاجة مراجعة (${warnList.length})</h3>
+        <div class="small">${warnList.map(i => `${esc(i.invoice_no)}: ${i.eta_warn === "dup" ? "رقم مكرر في النظام الفرعي" : i.eta_warn === "main" ? "رقم مستخدم في فاتورة أساسية" : "من غير رقم منصة"} (<span class="ltr">${esc(i.eta_no || "—")}</span>)`).join(" • ")}</div>
+        <div class="tiny muted" style="margin-top:6px">المنصة بترفض الأرقام المكررة أو المستخدمة قبل كده. افتح الفاتورة واضغط «رقم المنصة» وغيّره.</div>
+      </div>` : ""}
       <div class="kpis">
         ${kpi("فواتير فرعية", String(active.length), cancelled ? `${cancelled} ملغاة مش محسوبة` : "سلسلة مستقلة عن الفواتير الأساسية")}
         ${kpi("قبل الضريبة", money(sumSub))}
@@ -5919,16 +6017,20 @@ VIEWS.subsidiary = async function (view) {
         q ? "جرّب كلمة تانية" : "ابدأ بفاتورة بالإيد، أو نزّل النموذج واملا الفواتير واستوردها",
         q ? "" : `<button class="btn btn-primary btn-sm" id="sub-empty-add" style="margin-top:10px">${icon("plus")} فاتورة فرعية</button>`);
       const b = $("#sub-empty-add");
-      if (b) b.onclick = () => subAddForm(reload, data.next_no);
+      if (b) b.onclick = () => subAddForm(reload, data.next_no, data.next_eta_no);
       return;
     }
     box.innerHTML = `<div class="grid cols-2">${list.map(i => `<div class="list-item" data-open="${esc(i.id)}">
         <div class="li-main" style="cursor:pointer">
           <div class="li-title">${esc(i.customer_name || "—")}</div>
-          <div class="li-sub"><span class="ltr">${esc(i.invoice_no || "")}</span> • ${esc(fmtDate(i.date))} • ${(i.lines || []).length} بند${i.source === "import" ? " • من إكسل" : ""}</div>
+          <div class="li-sub"><span class="ltr">${esc(i.invoice_no || "")}</span>${i.eta_no ? ` • منصة <span class="ltr">${esc(i.eta_no)}</span>` : ""} • ${esc(fmtDate(i.date))} • ${(i.lines || []).length} بند${i.source === "import" ? " • من إكسل" : ""}</div>
         </div>
         <div class="li-side"><div class="li-amount num" ${i.status === "cancelled" ? 'style="text-decoration:line-through;color:var(--muted)"' : ""}>${money(i.total)}</div>
-          ${i.status === "cancelled" ? `<div class="badge bad">ملغاة</div>` : `<div class="tiny muted">${i.customer_type === "company" ? "شركة" : "فرد"}</div>`}</div>
+          ${i.status === "cancelled" ? `<div class="badge bad">ملغاة</div>`
+            : (i.eta_warn === "dup" ? `<div class="badge bad">رقم مكرر</div>`
+              : (i.eta_warn === "main" ? `<div class="badge bad">رقم مستخدم</div>`
+                : (i.eta_warn === "empty" ? `<div class="badge warn">بدون رقم منصة</div>`
+                  : `<div class="tiny muted">${i.customer_type === "company" ? "شركة" : "فرد"}</div>`)))}</div>
       </div>`).join("")}</div>
       <p class="tiny muted center" style="margin-top:10px">${list.length} فاتورة${cancelled ? ` — منها ${cancelled} ملغاة` : ""}</p>`;
     $$("[data-open]", box).forEach(el => el.onclick = () => {
@@ -5938,7 +6040,7 @@ VIEWS.subsidiary = async function (view) {
   }
 
   $("#sub-tpl").onclick = () => { subDownloadTemplate(); toast("النموذج اتحمّل — امسح صف المثال أو عدّله قبل الاستيراد", "ok"); };
-  $("#sub-add").onclick = () => subAddForm(reload, data.next_no);
+  $("#sub-add").onclick = () => subAddForm(reload, data.next_no, data.next_eta_no);
   $("#sub-import").onclick = () => $("#sub-file").click();
   $("#sub-file").onchange = async e => {
     const file = e.target.files && e.target.files[0];
