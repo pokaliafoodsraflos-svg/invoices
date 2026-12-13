@@ -1,4 +1,6 @@
 
+index.html
+100%
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -4257,12 +4259,7 @@ function quoteDocHtml(q) {
         <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.netUnit)}</td>
         <td class="num">${l.missing ? "—" : money(l.grossUnit)}</td><td class="num"><strong>${money(l.net)}</strong></td></tr>`).join("")}</tbody>
     </table>
-    <div class="doc-totals"><table>
-      <tr><td>الإجمالي قبل الضريبة</td><td class="num">${money(t.subtotal)}</td></tr>
-      <tr><td>ضريبة القيمة المضافة${q.vatIncluded ? " (مضمنة في السعر)" : ""}</td><td class="num">${t.missing ? "—" : money(t.vat)}</td></tr>
-      <tr><td><strong>الإجمالي / Total</strong></td><td class="num"><strong>${t.missing ? "—" : money(t.total) + " ج.م"}</strong></td></tr>
-    </table></div>
-    <p class="tiny" style="margin-top:10px">الأسعار ${q.vatIncluded ? "شاملة ضريبة القيمة المضافة" : "غير شاملة ضريبة القيمة المضافة"}.</p>
+    <p class="tiny" style="margin-top:10px">الأسعار ${q.vatIncluded ? "شاملة ضريبة القيمة المضافة" : "غير شاملة ضريبة القيمة المضافة"} — عرض سعر، من غير ملخص إجماليات.</p>
     ${q.notes ? `<div class="qdoc-notes">${esc(q.notes)}</div>` : ""}
     <div class="doc-foot"><span>عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</span><span>${esc(s.phone || "")}</span></div>
   </div>`;
@@ -4291,11 +4288,6 @@ function quoteMobHtml(q) {
         <div>قبل الضريبة<b>${money(l.netUnit)}</b></div>
         <div>شامل الضريبة<b>${l.missing ? "—" : money(l.grossUnit)}</b></div>
       </div></div>`).join("")}</div>
-    <div class="m-totals">
-      <div class="tr"><span>الإجمالي قبل الضريبة</span><span>${money(t.subtotal)}</span></div>
-      <div class="tr"><span>ضريبة القيمة المضافة${q.vatIncluded ? " (مضمنة)" : ""}</span><span>${t.missing ? "—" : money(t.vat)}</span></div>
-      <div class="tr grand"><span>الإجمالي</span><span>${t.missing ? "—" : money(t.total) + " ج.م"}</span></div>
-    </div>
     <p class="tiny muted center" style="margin:0 0 10px">الأسعار ${q.vatIncluded ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة${q.notes ? " • " + esc(q.notes) : ""}</p>
     <p class="tiny muted center" style="margin:0">عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</p>
   </div>`;
