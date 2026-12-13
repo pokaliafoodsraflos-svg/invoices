@@ -91,14 +91,15 @@ td.num,th.num{display:table-cell;white-space:nowrap}
   height:calc(var(--nav) + env(safe-area-inset-bottom,0px));
   background:#fff;border-top:1px solid var(--line);
   box-shadow:0 -6px 16px rgba(19,36,32,.07);
-  display:grid;grid-template-columns:repeat(5,1fr);align-items:center;
-  padding-bottom:env(safe-area-inset-bottom,0px)}
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;
+  max-width:100vw;padding-bottom:env(safe-area-inset-bottom,0px)}
 .bottomnav a,.bottomnav .navbtn{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);
   font-size:11px;font-weight:600;padding-top:8px;height:100%;justify-content:flex-start;background:none;border:0}
 .bottomnav .navbtn svg{width:23px;height:23px}
 .bottomnav a svg{width:23px;height:23px}
 .bottomnav a.active{color:var(--accent)}
 .bottomnav a svg,.bottomnav .navbtn svg{flex:0 0 auto}
+.bottomnav a span,.bottomnav .navbtn span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bottomnav .fab-slot{display:grid;place-items:center}
 .fab{width:56px;height:56px;border-radius:50%;background:var(--accent);color:#fff;border:0;
   display:grid;place-items:center;box-shadow:0 8px 18px rgba(11,122,90,.35);margin-top:-22px}
@@ -126,13 +127,13 @@ td.num,th.num{display:table-cell;white-space:nowrap}
 .row.tight{gap:6px}
 .spacer{flex:1}
 .grid{display:grid;gap:12px}
-.grid.cols-2{grid-template-columns:1fr}
-.grid.cols-3{grid-template-columns:1fr}
+.grid.cols-2{grid-template-columns:minmax(0,1fr)}
+.grid.cols-3{grid-template-columns:minmax(0,1fr)}
 
 /* fields */
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field > label{font-size:12.5px;font-weight:700;color:var(--muted)}
-.input,.select,textarea.input{width:100%;min-height:var(--tap);border:1px solid var(--line);border-radius:12px;
+.input,.select,textarea.input{width:100%;min-width:0;min-height:var(--tap);border:1px solid var(--line);border-radius:12px;
   background:#fff;padding:10px 12px;outline:none;appearance:none}
 textarea.input{min-height:76px;resize:vertical}
 .input:focus,.select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -142,7 +143,7 @@ textarea.input{min-height:76px;resize:vertical}
 .check input{width:20px;height:20px;accent-color:var(--accent)}
 
 /* kpis */
-.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;box-shadow:var(--shadow)}
 .kpi .k-label{font-size:12px;color:var(--muted);font-weight:700;margin-bottom:4px}
 .kpi .k-value{font-size:20px;font-weight:800;letter-spacing:-.2px}
@@ -197,14 +198,14 @@ td.actions{white-space:nowrap}
 .line-card .line-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .line-card .line-no{width:26px;height:26px;border-radius:8px;background:var(--accent-soft);color:var(--accent-dark);
   display:grid;place-items:center;font-weight:800;font-size:12px;flex:0 0 auto}
-.line-card .line-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.line-card .line-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .line-card .line-fields .span2{grid-column:1/-1}
 .line-card .line-total{display:flex;justify-content:space-between;font-size:13px;margin-top:8px;
   padding-top:8px;border-top:1px dashed var(--line);font-weight:700}
 .line-card .line-fields .input,.line-card .line-fields .select{min-height:44px;padding:8px 10px;font-size:14px}
 /* بنود الفاتورة الفرعية: عمود واحد على الموبايل، كود + وصف في سطر والأرقام في سطر */
 .sub-line{display:grid;grid-template-columns:1fr;gap:8px}
-.sub-line-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sub-line-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sub-line .input{min-height:44px;padding:8px 10px;font-size:14px}
 .sub-line-table{table-layout:fixed;width:100%}
 .table-wrap table.sub-line-table{min-width:0}
@@ -350,9 +351,9 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 }
 @media (min-width:640px){
   .mob-doc{display:none}
-  .grid.cols-2{grid-template-columns:1fr 1fr}
-  .grid.cols-3{grid-template-columns:repeat(2,1fr)}
-  .kpis{grid-template-columns:repeat(4,1fr)}
+  .grid.cols-2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .grid.cols-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
   .line-card .line-fields{grid-template-columns:repeat(5,1fr)}
   .sub-line{grid-template-columns:minmax(120px,1fr) 2fr}
   .sub-line-nums{grid-column:1/-1}
@@ -371,12 +372,43 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
   .save-bar{position:static;bottom:auto;background:transparent;border-top:0;padding:0}
   .content{padding:20px 22px 40px}
   .topbar{padding:0 22px;height:64px}
-  .grid.cols-3{grid-template-columns:repeat(3,1fr)}
+  .grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
   body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 14px)}
 }
 @media (min-width:1200px){
-  .kpis{grid-template-columns:repeat(4,1fr)}
+  .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* ---------- عرض سعر ---------- */
+.quote-item{border:1px solid var(--line);border-radius:14px;background:#fff;padding:10px 12px;margin-bottom:8px}
+.quote-pick{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:32px}
+.quote-pick input{width:20px;height:20px;accent-color:var(--accent);flex:0 0 auto}
+.quote-pick .qp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.quote-pick .qp-name{font-weight:800;font-size:14.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.quote-pick .qp-sub{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+.quote-pick .qp-cat{font-size:12.5px;color:var(--muted);white-space:nowrap;font-weight:700}
+.quote-edit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.quote-edit .qe-tax{align-self:center;grid-column:1/-1}
+.quote-edit .qe-total{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--muted)}
+.quote-edit .qe-total strong{color:var(--ink);font-size:15px}
+.quote-sum{display:flex;flex-direction:column;gap:6px}
+.quote-sum .qs-row{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.quote-sum .qs-row.grand{font-size:18px;font-weight:800;border-top:1px solid var(--line);padding-top:8px;margin-top:4px;color:var(--accent-dark)}
+@media(min-width:640px){.quote-edit{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(120px,.8fr);align-items:end}.quote-edit .qe-total{grid-column:auto}.quote-edit .qe-tax{grid-column:1/-1}}
+.qdoc{min-width:0}
+.qdoc table{table-layout:fixed}
+.qdoc .doc-totals table{table-layout:auto;width:auto;min-width:280px}
+.qdoc .doc-totals td:first-child{white-space:nowrap}
+.qdoc .doc-totals td:last-child{width:120px}
+.qdoc th,.qdoc td{padding:8px 6px}
+.qdoc th:nth-child(1),.qdoc td:nth-child(1){width:26px}
+.qdoc th:nth-child(5),.qdoc td:nth-child(5){width:52px}
+.qdoc th:nth-child(6),.qdoc td:nth-child(6){width:70px}
+.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:76px}
+.qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
+@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}}
+.qdoc th{white-space:normal}
+@media(max-width:639px){#q-prev .qdoc-screen{display:none}}
 
 /* ---------- print ---------- */
 #print-area{display:none}
@@ -404,6 +436,7 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .rm-stats span:not(.num){color:var(--muted);font-size:12px}
 .rm-overview{margin-bottom:12px}
 .rm-error{border-color:var(--danger);color:var(--danger);overflow-wrap:anywhere}
+.recipe-basis{background:var(--bg,#eef3f0);padding:10px 12px;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}.recipe-basis p{margin:4px 0 0}.recipe-inherited{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .rm-recipe-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .rm-recipe-grid .card{margin-bottom:0}
 @media(max-width:520px){#recipe-lines .rm-recipe-line{grid-template-columns:minmax(0,1fr) auto}#recipe-lines .rm-recipe-line .field:first-child{grid-column:1/-1}#recipe-lines .rm-recipe-line{padding-bottom:10px;border-bottom:1px solid var(--border)}}
@@ -1201,7 +1234,8 @@ const ICONS = {
   sub: '<path d="M7 3h10a2 2 0 0 1 2 2v16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h6M9 16h4"/><path d="M19 7h2v14a2 2 0 0 1-2 2H7"/>',
   wallet: '<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M3 7V5a2 2 0 0 1 2-2h12"/><circle cx="17" cy="13" r="1.4"/>',
   power: '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
-  ext: '<path d="M14 3h7v7"/><path d="M21 3l-9 9"/><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/>'
+  ext: '<path d="M14 3h7v7"/><path d="M21 3l-9 9"/><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/>',
+  quote: '<path d="M20.6 13.4 12 22l-9-9V4a1 1 0 0 1 1-1h9l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.6" cy="7.6" r="1.4"/>'
 };
 const icon = (name, cls = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="${cls}">${ICONS[name] || ""}</svg>`;
 
@@ -2177,6 +2211,7 @@ const NAV = [
   { id: "more", label: "المزيد", icon: "more" }
 ];
 const MORE_ITEMS = [
+  { id: "quote", label: "عرض سعر", icon: "quote" },
   { id: "planner", label: "مخطط الإنتاج", icon: "chart" },
   { id: "rawmaterials", label: "مخزن المواد الخام", icon: "stock" },
   { id: "subsidiary", label: "النظام الفرعي", icon: "sub" },
@@ -2187,7 +2222,7 @@ const MORE_ITEMS = [
   { id: "reports", label: "التقارير", icon: "chart" },
   { id: "settings", label: "الإعدادات", icon: "settings" }
 ];
-const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي", rawmaterials: "مخزن المواد الخام", recipe: "ريسيبي", planner: "مخطط الإنتاج" };
+const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي", rawmaterials: "مخزن المواد الخام", recipe: "ريسيبي", planner: "مخطط الإنتاج", quote: "عرض سعر" };
 
 function renderNav(active) {
   const bn = $("#bottomnav");
@@ -4040,7 +4075,7 @@ VIEWS.statement = async function (view, r) {
       <div class="card">
         <div class="card-head"><div><h3>${esc(c.name || "")}</h3><div class="tiny muted">${esc(c.code || "")} ${c.tax_no ? "• " + esc(c.tax_no) : ""} ${c.phone ? "• " + esc(c.phone) : ""}</div>
           <div class="tiny" style="margin-top:2px;font-weight:700">من ${fmtDate(from)} إلى ${fmtDate(to)}</div></div></div>
-        <div class="kpis" style="grid-template-columns:1fr 1fr">
+        <div class="kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
           ${kpi("رصيد افتتاحي", money(d.opening))}
           ${kpi("حركة الفترة", money(periodNet))}
           ${kpi("الرصيد الحالي", money(d.closing), "", "accent")}
@@ -4161,6 +4196,243 @@ VIEWS.customers = async function (view) {
   }
   $("#add-cust").onclick = () => editCustomer(null);
   $("#c-q").addEventListener("input", debounce(e => { q = e.target.value; renderList(); }, 180));
+  renderList();
+};
+
+/* ---------- عرض سعر ---------- */
+const QUOTE_LS = "pk_quote_draft_v1";
+function quoteLoad_() {
+  try { const v = JSON.parse(localStorage.getItem(QUOTE_LS) || "null"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+}
+function quoteStore_(q) { try { localStorage.setItem(QUOTE_LS, JSON.stringify(q)); } catch (e) {} }
+function quoteRate_(l, p) {
+  // معدل الضريبة بييجي من خانة الصنف نفسها (نفس اللي الفاتورة بتستخدمه).
+  // لو الخانة فاضية أو مش رقم، ما نفترضش إنه معفى: نرجّع null لحد ما المستخدم يختار.
+  const pick = v => (v === "" || v === null || v === undefined || isNaN(Number(v))) ? null : Number(v);
+  const fromProduct = pick(p ? p.vat_rate : "");
+  if (fromProduct !== null) return fromProduct;
+  const fromLine = pick(l ? l.rate : "");
+  return fromLine;
+}
+function quoteCalc_(q) {
+  const lines = (q.lines || []).map(l => {
+    const p = activeProducts().find(x => x.id === l.id) || {};
+    const qty = num(l.qty), price = num(l.price), rate = quoteRate_(l, p);
+    const missing = rate === null;
+    const r = missing ? 0 : rate;
+    const gross = qty * price;
+    const net = q.vatIncluded && r > 0 ? gross / (1 + r / 100) : gross;
+    const vat = q.vatIncluded ? gross - net : gross * r / 100;
+    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", qty: qty, price: price, rate: rate, missing: missing, gross: round2(gross), net: round2(net), vat: round2(vat) };
+  });
+  const gross = round2(lines.reduce((a, l) => a + l.gross, 0));
+  const net = round2(lines.reduce((a, l) => a + l.net, 0));
+  const vat = q.vatIncluded ? round2(gross - net) : round2(lines.reduce((a, l) => a + l.vat, 0));
+  return { lines: lines, subtotal: net, vat: vat, total: q.vatIncluded ? gross : round2(net + vat), missing: lines.filter(l => l.missing).length };
+}
+function quoteDocHtml(q) {
+  const s = state.settings || {}, t = quoteCalc_(q);
+  return `<div class="doc qdoc">
+    <div class="doc-head">
+      <div class="co"><img class="doc-logo" src="${LOGO}" alt="">${esc(s.company_name || "بوكاليا فودز")}
+        <small>${esc(s.company_name_en || "Pokalia Foods")} — سجل ضريبي: ${esc(s.tax_no || "-")}</small>
+        <small>${esc(s.address || "")}${s.phone ? " • ت: " + esc(s.phone) : ""}</small>
+      </div>
+      <div class="doc-title"><div class="t1">عرض سعر</div><div class="t2">QUOTATION</div>
+        <div class="tiny" style="margin-top:4px">${fmtDate(q.date)}</div></div>
+    </div>
+    <div class="doc-meta">
+      <div><span>السيد / Company</span><strong>${esc(q.company || "—")}</strong></div>
+      <div><span>التاريخ / Date</span><strong>${fmtDate(q.date)}</strong></div>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+      <tbody>${t.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
+        <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.price)}</td>
+        <td class="num"><strong>${money(l.gross)}</strong></td></tr>`).join("")}</tbody>
+    </table>
+    <div class="doc-totals"><table>
+      <tr><td>الإجمالي قبل الضريبة</td><td class="num">${money(t.subtotal)}</td></tr>
+      <tr><td>ضريبة القيمة المضافة${q.vatIncluded ? " (مضمنة في السعر)" : ""}</td><td class="num">${t.missing ? "—" : money(t.vat)}</td></tr>
+      <tr><td><strong>الإجمالي / Total</strong></td><td class="num"><strong>${t.missing ? "—" : money(t.total) + " ج.م"}</strong></td></tr>
+    </table></div>
+    <p class="tiny" style="margin-top:10px">الأسعار ${q.vatIncluded ? "شاملة ضريبة القيمة المضافة" : "غير شاملة ضريبة القيمة المضافة"}.</p>
+    ${q.notes ? `<div class="qdoc-notes">${esc(q.notes)}</div>` : ""}
+    <div class="doc-foot"><span>عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</span><span>${esc(s.phone || "")}</span></div>
+  </div>`;
+}
+function quoteMobHtml(q) {
+  const s = state.settings || {}, t = quoteCalc_(q);
+  return `<div class="mob-doc no-print">
+    <div class="m-card">
+      <div class="m-doc-head">
+        <div class="m-co">${esc(s.company_name || "بوكاليا فودز")}
+          <small>${esc(s.company_name_en || "Pokalia Foods")} • سجل ضريبي ${esc(s.tax_no || "-")}</small></div>
+        <div class="m-title"><div class="t1">عرض سعر</div><div class="t2">QUOTATION</div><div class="t3">${fmtDate(q.date)}</div></div>
+      </div>
+      <div class="m-meta">
+        <div class="mr"><span>الشركة</span><strong>${esc(q.company || "—")}</strong></div>
+        <div class="mr"><span>التاريخ</span><strong>${fmtDate(q.date)}</strong></div>
+      </div>
+    </div>
+    <div class="m-lines">${t.lines.map((l, i) => `<div class="m-line">
+      <div class="ml-top"><span class="ml-no">${i + 1}</span>
+        <div class="ml-name">${esc(l.name)}</div>
+        <div class="ml-total">${money(l.gross)}</div></div>
+      <div class="ml-sub"><span class="ltr">${esc(l.code || "")}</span><span>${esc(l.unit || "")}</span></div>
+      <div class="ml-calc">
+        <div>الكمية<b>${qtyFmt(l.qty)}</b></div>
+        <div>السعر<b>${money(l.price)}</b></div>
+      </div></div>`).join("")}</div>
+    <div class="m-totals">
+      <div class="tr"><span>الإجمالي قبل الضريبة</span><span>${money(t.subtotal)}</span></div>
+      <div class="tr"><span>ضريبة القيمة المضافة${q.vatIncluded ? " (مضمنة)" : ""}</span><span>${t.missing ? "—" : money(t.vat)}</span></div>
+      <div class="tr grand"><span>الإجمالي</span><span>${t.missing ? "—" : money(t.total) + " ج.م"}</span></div>
+    </div>
+    <p class="tiny muted center" style="margin:0 0 10px">الأسعار ${q.vatIncluded ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة${q.notes ? " • " + esc(q.notes) : ""}</p>
+    <p class="tiny muted center" style="margin:0">عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</p>
+  </div>`;
+}
+VIEWS.quote = async function (view) {
+  const saved = quoteLoad_();
+  const q = {
+    company: String(saved.company || ""),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(saved.date || "")) ? saved.date : todayISO(),
+    notes: String(saved.notes || ""),
+    vatIncluded: saved.vatIncluded === true,
+    lines: (Array.isArray(saved.lines) ? saved.lines : []).filter(l => l && l.id).map(l => ({ id: String(l.id), qty: String(l.qty == null || l.qty === "" ? 1 : l.qty), price: String(l.price == null ? "" : l.price), rate: l.rate == null ? "" : String(l.rate) }))
+  };
+  q.lines = q.lines.filter(l => activeProducts().some(p => p.id === l.id));
+  let term = "";
+  const persist = debounce(() => quoteStore_(q), 250);
+  const lineOf = id => q.lines.find(l => l.id === id);
+  const rowTotal = (l, t) => { const x = t.lines.find(y => y.id === l.id); return x ? money(x.gross) : money(0); };
+
+  view.innerHTML = `
+    <div class="view-head">
+      <div style="flex:1;min-width:0"><h1 style="font-size:18px">عرض سعر</h1>
+        <div class="tiny muted">منفصل عن الفواتير والمخزون: مش بيعمل فاتورة ولا بيخصم مخزون ولا بياخد رقم فاتورة.</div></div>
+      <button class="btn btn-sm btn-ghost" id="q-clear">${icon("trash")} مسح</button>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>بيانات العرض</h3></div>
+      <div class="grid cols-2">
+        <div class="field" style="grid-column:1/-1"><label for="q-company">اسم الشركة *</label>
+          <input class="input" id="q-company" placeholder="مثال: شركة النيل للتوريدات" value="${esc(q.company)}">
+          <span class="tiny muted">اسم حر في العرض بس، مش بيتسجل كعميل ومش بيأثر على الحسابات.</span></div>
+        <div class="field"><label for="q-date">تاريخ العرض</label>
+          <input class="input ltr" type="date" id="q-date" value="${esc(q.date)}"></div>
+        <div class="field"><label for="q-notes">ملاحظات (اختياري)</label>
+          <input class="input" id="q-notes" placeholder="مدة صلاحية العرض أو شروط الدفع" value="${esc(q.notes)}"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>الأصناف</h3><span class="badge mute" id="q-count">0 صنف</span></div>
+      <div class="toolbar"><div class="searchbox">${icon("search")}<input class="input" id="q-search" placeholder="اسم أو كود الصنف"></div></div>
+      <div id="q-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>الإجمالي</h3></div>
+      <div class="quote-sum" id="q-sum"></div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="q-vatinc" ${q.vatIncluded ? "checked" : ""}> الأسعار شاملة ضريبة القيمة المضافة</label>
+      <div class="row" style="margin-top:12px">
+        <button class="btn btn-ghost" id="q-preview">${icon("file")} معاينة</button>
+        <button class="btn btn-primary" id="q-print" style="flex:1">${icon("download")} تنزيل PDF</button>
+      </div>
+    </div>
+    <div id="q-prev-wrap" class="card hidden">
+      <div class="card-head"><h3>معاينة العرض</h3><button class="icon-btn" id="q-prev-close" aria-label="إغلاق">${icon("x")}</button></div>
+      <div id="q-prev"></div>
+    </div>`;
+
+  function paint() {
+    const t = quoteCalc_(q);
+    $$("[data-line]", $("#q-list")).forEach(el => { el.textContent = rowTotal({ id: el.dataset.line }, t); });
+    $("#q-count").textContent = t.lines.length + " صنف";
+    $("#q-sum").innerHTML = `
+      <div class="qs-row"><span>عدد الأصناف</span><span class="num">${t.lines.length}</span></div>
+      <div class="qs-row"><span>الإجمالي قبل الضريبة</span><span class="num">${money(t.subtotal)}</span></div>
+      <div class="qs-row"><span>ضريبة القيمة المضافة</span><span class="num">${t.missing ? "—" : money(t.vat)}</span></div>
+      <div class="qs-row grand"><span>الإجمالي</span><span class="num">${t.missing ? "—" : money(t.total) + " ج.م"}</span></div>
+      ${t.missing ? `<div class="qs-row" style="color:var(--warn)"><span>${icon("alert")} ضريبة غير محددة</span><span>${t.missing} صنف — اختار الضريبة قبل الطباعة</span></div>` : ""}`;
+    if (!$("#q-prev-wrap").classList.contains("hidden")) $("#q-prev").innerHTML = `<div class="qdoc-screen">${quoteDocHtml(q)}</div>${quoteMobHtml(q)}`;
+  }
+
+  function taxCell(p, l) {
+    const known = quoteRate_(l || {}, p);
+    if (known !== null) return `<div class="qe-tax tiny muted">ضريبة الصنف: ${known ? known + "%" : "معفى"}</div>`;
+    return `<div class="field"><label>ضريبة البند (غير محددة في الصنف)</label>
+      <select class="select q-rate" data-id="${esc(p.id)}">
+        <option value="">اختر الضريبة</option>
+        <option value="14" ${l && String(l.rate) === "14" ? "selected" : ""}>14%</option>
+        <option value="5" ${l && String(l.rate) === "5" ? "selected" : ""}>5%</option>
+        <option value="0" ${l && String(l.rate) === "0" ? "selected" : ""}>معفى</option>
+      </select></div>`;
+  }
+  function renderList() {
+    const rows = activeProducts().filter(p => !term || (p.name + " " + p.code + " " + (p.barcode || "")).toLowerCase().includes(term));
+    const t = quoteCalc_(q);
+    $("#q-list").innerHTML = rows.length ? rows.map(p => {
+      const l = lineOf(p.id), on = !!l;
+      return `<div class="quote-item">
+        <label class="quote-pick"><input type="checkbox" class="q-check" data-id="${esc(p.id)}" ${on ? "checked" : ""}>
+          <span class="qp-main"><span class="qp-name">${esc(p.name)}</span>
+            <span class="qp-sub"><span class="ltr">${esc(p.code)}</span>${p.unit_code ? `<span>${esc(p.unit_code)}</span>` : ""}</span></span>
+          <span class="qp-cat num">${money(p.price)}</span></label>
+        <div class="quote-edit ${on ? "" : "hidden"}">
+          <div class="field"><label>الكمية</label><input class="input num q-qty" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.qty : "1")}"></div>
+          <div class="field"><label>سعر الوحدة (ج.م)</label><input class="input num q-price" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.price : String(num(p.price)))}"></div>
+          ${taxCell(p, l)}
+          <div class="qe-total"><span>إجمالي البند</span><strong class="num" data-line="${esc(p.id)}">${on ? rowTotal(l, t) : money(0)}</strong></div>
+        </div>
+      </div>`;
+    }).join("") : emptyState("box", "لا توجد أصناف", "أضف أصنافاً من شاشة الأصناف الأول");
+    $$(".q-check", $("#q-list")).forEach(cb => { cb.onchange = () => toggleLine(cb.dataset.id, cb.checked); });
+    $$(".q-qty", $("#q-list")).forEach(inp => { inp.addEventListener("input", () => setLine(inp.dataset.id, "qty", inp.value)); });
+    $$(".q-price", $("#q-list")).forEach(inp => { inp.addEventListener("input", () => setLine(inp.dataset.id, "price", inp.value)); });
+    $$(".q-rate", $("#q-list")).forEach(sel => { sel.addEventListener("change", () => setLine(sel.dataset.id, "rate", sel.value)); });
+    paint();
+  }
+
+  function toggleLine(id, on) {
+    const p = activeProducts().find(x => x.id === id);
+    if (!p) return;
+    if (on) { if (!lineOf(id)) q.lines.push({ id: id, qty: "1", price: String(num(p.price)) }); }
+    else q.lines = q.lines.filter(l => l.id !== id);
+    persist(); renderList();
+  }
+  function setLine(id, key, val) {
+    const l = lineOf(id); if (!l) return;
+    l[key] = String(val);
+    persist(); paint();
+  }
+  function ready() {
+    if (!q.company.trim()) { toast("اكتب اسم الشركة", "err"); return false; }
+    const t = quoteCalc_(q);
+    if (!t.lines.length) { toast("علّم على صنف واحد على الأقل", "err"); return false; }
+    if (!t.lines.some(l => l.qty > 0)) { toast("حدّد كمية أكبر من صفر", "err"); return false; }
+    if (t.missing) {
+      const nm = t.lines.filter(l => l.missing).map(l => l.name).slice(0, 2).join("، ");
+      toast("ضريبة غير محددة: " + nm + " — اختار 14% أو 5% أو معفى", "err");
+      return false;
+    }
+    return true;
+  }
+
+  $("#q-company").addEventListener("input", e => { q.company = e.target.value; persist(); paint(); });
+  $("#q-date").addEventListener("change", e => { q.date = e.target.value || todayISO(); persist(); paint(); });
+  $("#q-notes").addEventListener("input", e => { q.notes = e.target.value; persist(); });
+  $("#q-vatinc").addEventListener("change", e => { q.vatIncluded = e.target.checked; persist(); paint(); });
+  $("#q-search").addEventListener("input", debounce(e => { term = e.target.value.trim().toLowerCase(); renderList(); }, 180));
+  $("#q-print").onclick = () => { if (!ready()) return; printHtml(quoteDocHtml(q), `عرض سعر - ${q.company.trim()} - ${fmtDate(q.date)}`); };
+  $("#q-preview").onclick = () => { if (!ready()) return; $("#q-prev").innerHTML = `<div class="qdoc-screen">${quoteDocHtml(q)}</div>${quoteMobHtml(q)}`; $("#q-prev-wrap").classList.remove("hidden"); $("#q-prev-wrap").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("#q-prev-close").onclick = () => $("#q-prev-wrap").classList.add("hidden");
+  $("#q-clear").onclick = async () => {
+    const ok = await confirmDlg({ title: "مسح العرض", message: "هيتشال اسم الشركة والأصناف والملاحظات من عرض السعر الحالي. الفواتير والمخزون مش هيتأثروا.", okText: "مسح", danger: true });
+    if (!ok) return;
+    q.company = ""; q.notes = ""; q.date = todayISO(); q.vatIncluded = false; q.lines = [];
+    quoteStore_(q); VIEWS.quote(view);
+  };
   renderList();
 };
 
@@ -4328,7 +4600,7 @@ VIEWS.reports = async function (view, r) {
     title = "تقرير ضريبة القيمة المضافة";
     columns = [["label", "الشهر"], ["count", "فواتير"], ["sales", "المبيعات قبل الضريبة"], ["vat", "ض.ق.م على المبيعات"], ["credit", "إشعارات دائنة"], ["purchasesVat", "ض.ق.م مشتريات"], ["payable", "الصافي المستحق"]];
     $("#rep-body").innerHTML = `<div class="card">
-      <div class="kpis" style="grid-template-columns:1fr 1fr">
+      <div class="kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         ${kpi("إجمالي المبيعات", money(data.totals.sales))}
         ${kpi("صافي الضريبة المستحقة", money(data.totals.payable), "", "accent")}
       </div>
@@ -4345,7 +4617,7 @@ VIEWS.reports = async function (view, r) {
       ? [["label", "الصنف"], ["key", "الكود"], ["qty", "الكمية"], ["total", "الإجمالي"], ["vat", "الضريبة"]]
       : [["label", "الاسم"], ["count", "عدد الفواتير"], ["total", "الإجمالي"], ["vat", "الضريبة"]];
     $("#rep-body").innerHTML = `<div class="card">
-      <div class="kpis" style="grid-template-columns:1fr 1fr">
+      <div class="kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         ${kpi("إجمالي المبيعات", money(data.totals.total))}
         ${kpi("إجمالي الضريبة", money(data.totals.vat), "", "accent")}
       </div>
@@ -4357,7 +4629,7 @@ VIEWS.reports = async function (view, r) {
     title = "تقرير أعمار الديون";
     columns = [["customer", "العميل"], ["b0", "0-30 يوم"], ["b30", "31-60"], ["b60", "61-90"], ["b90", "أكثر من 90"], ["total", "الإجمالي"]];
     $("#rep-body").innerHTML = `<div class="card">
-      <div class="kpis" style="grid-template-columns:1fr 1fr">
+      <div class="kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         ${kpi("إجمالي المستحق", money(data.totals.total), "", "accent")}
         ${kpi("أكثر من 90 يوم", money(data.totals.b90))}
       </div>
@@ -6366,30 +6638,58 @@ function rmRecipeCore_(action, p, db) {
       return { id: id, qty: rmRecipeDecimal_(l.qty, 'كمية البند ' + (i + 1)).text };
     });
   }
-  var lines = db.getRecipe(pid);
-  if (action === 'rmRecipeSave') { lines = parse(p.lines); db.setRecipe(pid, lines); }
+  var family=null, source=null, own, scale=1, recipeBasis=null;
+  try { own=db.getRecipe(pid); } catch(e) { own=null; }
+  var lines=own;
+  function resolve(){
+    if(!ppFamilyKey_(product.recipe_family))return;
+    var products=db.products(), cached=Object.create(null);
+    function read(id){
+      if(!Object.prototype.hasOwnProperty.call(cached,id)){
+        try{cached[id]=id===pid?own:db.getRecipe(id);}catch(e){cached[id]=null;}
+      }
+      return cached[id];
+    }
+    family=ppFamilies_(products,read)[pid];source=family&&family.source;
+    if(source){
+      var basis=products.find(function(x){return x.id===source.id;});
+      lines=read(source.id);scale=ppWeight_(product.unit_weight_g)/source.weight;
+      recipeBasis={id:source.id,name:basis.name,code:basis.code,grams:source.weight,view_grams:ppWeight_(product.unit_weight_g),family:family.name,inherited:source.id!==pid,preserved_local:source.id!==pid&&Array.isArray(own)&&!!own.length};
+    }else if(family){
+      var preferred=products.find(function(x){return x.id===family.default_size.id;});
+      recipeBasis={id:preferred.id,name:preferred.name,code:preferred.code,grams:family.default_size.weight,view_grams:ppWeight_(product.unit_weight_g),family:family.name,inherited:preferred.id!==pid,preserved_local:false,empty:true};
+      lines=[];
+    }
+  }
+  resolve();
+  if (action === 'rmRecipeSave') {
+    if(recipeBasis&&recipeBasis.inherited)throw new Error('عدّل الخلطة من الصنف المرجعي. ربط التعبئة يفضل لكل مقاس لوحده.');
+    own=lines=parse(p.lines); db.setRecipe(pid,lines); resolve();
+  }
   if (action === 'rmRecipePackagingSave') { product.packaging_json=JSON.stringify(ppPackParse_(p.packaging,allMaterials));db.setPackaging(pid,product.packaging_json); }
   var factor = null;
+  if(!Array.isArray(lines)){if(action==='rmRecipePackagingSave')lines=[];else throw new Error('الريسيبي المحفوظة تحتاج مراجعة.');}
   if (action === 'rmRecipeCalc') {
     if (!lines.length) throw new Error('احفظ الريسيبي قبل الحساب');
     if (p.anchor_id) {
       var anchor = lines.find(function (l) { return l.id === p.anchor_id; });
       if (!anchor) throw new Error('اختر خامة من الريسيبي المحفوظة');
-      factor = rmRecipeDecimal_(p.qty, 'كمية الخامة المرجعية').value / rmRecipeDecimal_(anchor.qty,'كمية الخامة').value;
+      factor = rmRecipeDecimal_(p.qty, 'كمية الخامة المرجعية').value / rmRecipeProduct_(rmRecipeDecimal_(anchor.qty,'كمية الخامة').value,scale);
     } else factor = rmRecipeDecimal_(p.qty, 'عدد وحدات الصنف النهائي').value;
-    if (!factor || !Number.isFinite(factor) || lines.some(function (l) { return l.qty * factor > 100000000; })) throw new Error('الكمية الناتجة كبيرة جداً. قلّل حجم الدفعة.');
+    if (!factor || !Number.isFinite(factor) || lines.some(function (l) { return Number(l.qty) * scale * factor > 100000000; })) throw new Error('الكمية الناتجة كبيرة جداً. قلّل حجم الدفعة.');
   }
   var cost = 0;
   var out = lines.map(function (l) {
     var m = map[l.id];
     if (!m) throw new Error('فيه خامة غير موجودة في الريسيبي. راجع سجل الخامات.');
     var q=rmRecipeDecimal_(l.qty,'كمية الخامة');
-    cost += q.value * m.cost;
-    var need = factor === null ? null : rmRecipeProduct_(q.value,factor);
-    return { id: l.id, qty:q.value, qty_text:q.text, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : Math.max(0,rmRecipeDifference_(need,m.stock)) };
+    var effective=rmRecipeProduct_(q.value,scale);
+    cost += effective * m.cost;
+    var need = factor === null ? null : rmRecipeProduct_(effective,factor);
+    return { id: l.id, qty:effective, qty_text:recipeBasis&&recipeBasis.inherited?undefined:q.text, name: m.name, code: m.code, unit: m.unit_code, stock: m.stock, need: need, short: need === null ? null : Math.max(0,rmRecipeDifference_(need,m.stock)) };
   });
   var pack=ppPackLinks_(product,allMaterials);
-  return { packaging:pack.lines, packaging_invalid:pack.invalid, packaging_stock:action==='rmRecipeGet'?allMaterials.filter(rmIsPackaging_):undefined, packaging_usage:factor!==null?ppPackaging_([{product:product,grams:product.unit_weight_g,bags:Math.floor(factor)}],allMaterials):undefined, lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
+  return { recipe_basis:recipeBasis, packaging:pack.lines, packaging_invalid:pack.invalid, packaging_stock:action==='rmRecipeGet'?allMaterials.filter(rmIsPackaging_):undefined, packaging_usage:factor!==null?ppPackaging_([{product:product,grams:product.unit_weight_g,bags:Math.floor(factor)}],allMaterials):undefined, lines: out, cost: cost, factor: factor, materials: action === 'rmRecipeGet' ? materials : undefined, product: { name: product.name, unit: product.unit_code } };
 }
 
 const RM_TEMPLATE_XLSX = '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';
@@ -6409,6 +6709,7 @@ function rmDemo(action, p, mock) {
     updateMaterial:(id,patch)=>Object.assign(x.rawMaterials.find(m=>m.id===id),patch),
     setPackaging:(id,json)=>Object.assign(x.products.find(p=>p.id===id),{packaging_json:json}),
     id: () => uid('mat'), put: row => x.rawMaterials.push(row),
+    products:()=>x.products,
     product: id => x.products.find(p => p.id === id),
     getRecipe: id => Object.hasOwn(x.productRecipes, id) ? x.productRecipes[id] : [], setRecipe: (id, lines) => x.productRecipes[id] = lines,
     movement: (m, id, dir, qty, ref, note) => ({ id, asset_type: RM_TAG, product_id: m.id, code: m.code, name: m.name, date: todayISO(), type: dir, qty, ref_type: ref, note }),
@@ -6607,10 +6908,12 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
   try {
     let data = await api('rmRecipeGet',{ product_id:pid });
     if (!panel.isConnected) return;
+    const basis=data.recipe_basis, inherited=!!basis?.inherited;
     let draft = data.lines.map(l => ({ id: l.id, qty: l.qty_text ?? l.qty })), dirty = false;
     body.innerHTML = `<div class="rm-recipe-grid"><div class="card"><div class="rm-title"><h2>مكونات الوحدة الواحدة</h2><span class="badge info" id="recipe-cost"></span></div>
-      <p class="small muted">الكمية لكل وحدة من ${esc(data.product.name)}. التكلفة من أسعار الخامات الحالية.</p>
-      <div id="recipe-lines"></div><div class="row"><button class="btn" id="recipe-add">${icon('plus')} إضافة خامة</button><button class="btn btn-primary" id="recipe-save">حفظ الريسيبي</button></div>
+      <p class="small muted">الكمية لكل وحدة من ${esc(data.product.name)}${basis?` (${ppNum(basis.view_grams)} جم)`:''}. التكلفة للخامات فقط، بدون التعبئة.</p>
+      ${basis?`<div class="recipe-basis small"><strong>${basis.empty?'المقاس المرجعي للمجموعة':inherited?'الخلطة محسوبة من ريسيبي':'دي الريسيبي المرجعية للمجموعة'}</strong>${inherited?`<p><a id="recipe-source" href="#/recipe?product=${encodeURIComponent(basis.id)}">${esc(basis.name)} · <bdi>${esc(basis.code)}</bdi> · ${ppNum(basis.grams)} جم</a></p><p>${basis.empty?'سجّل الخلطة هناك أولاً.':'الكميات بتتغير بنسبة الوزن. لتعديل الخلطة، افتح الصنف المرجعي.'}</p>`:''}${basis.preserved_local?'<p>الريسيبي القديمة للمقاس ده لسه محفوظة، لكنها مش مستخدمة طالما رابط المقاس بالمجموعة.</p>':''}</div>`:''}
+      <div id="recipe-lines"></div>${!inherited?`<div class="row"><button class="btn" id="recipe-add">${icon('plus')} إضافة خامة</button><button class="btn btn-primary" id="recipe-save">حفظ الريسيبي</button></div>`:''}
       <p class="small" style="margin:8px 0 0" id="recipe-status" role="status"></p></div>
       <div class="card"><h2>حاسبة تحضير الدفعة</h2><p class="small muted">اختر أي خامة وأدخل كميتها. باقي الكميات تتغير بنفس النسبة. أو احسب بعدد وحدات الصنف النهائي.</p>
       <form class="grid" id="recipe-calc"><label class="field">الحساب على أساس<select class="select" id="recipe-anchor"></select></label>
@@ -6619,25 +6922,27 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
     recipePackagingPanel(panel.querySelector('#recipe-packaging'),data,pid,handleLocked);
     const get = id => panel.querySelector('#' + id), result = get('recipe-result');
     const recipeNum=n=>`<bdi class="num">${Number(n).toLocaleString('en-EG',{maximumSignificantDigits:15})}</bdi>`;
+    const costLabel=x=>x.lines.length?'تكلفة الخامات للوحدة: '+money(x.cost)+' ج.م':'لا توجد خلطة محفوظة';
     function calcButton() { get('recipe-calc-btn').disabled = dirty || !data.lines.length; }
     function refreshBasis() {
       get('recipe-anchor').innerHTML = `<option value="">عدد وحدات الصنف النهائي</option>` + data.lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)} (${esc(l.unit)})</option>`).join('');
-      get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(data.cost) + ' ج.م';
+      get('recipe-cost').textContent = costLabel(data);
       amountLabel(); calcButton();
     }
     function amountLabel() { const l = data.lines.find(l => l.id === get('recipe-anchor').value); get('recipe-amount-label').textContent = l ? 'كمية ' + l.name + ' (' + l.unit + ')' : 'عدد وحدات الصنف النهائي'; }
     function edit() { dirty = true; calcButton(); get('recipe-status').textContent = 'احفظ التغييرات قبل الحساب.'; result.textContent = ''; }
     function drawLines() {
+      if(inherited){get('recipe-lines').innerHTML=data.lines.map(l=>`<div class="rm-result-line recipe-inherited"><strong>${esc(l.name)}</strong><span>${recipeNum(l.qty)} ${esc(l.unit)}</span></div>`).join('');return;}
       get('recipe-lines').innerHTML = draft.length ? draft.map((l,i) => `<div class="rm-recipe-line"><label class="field">الخامة<select class="select" data-rmi="${i}"><option value="">اختر خامة</option>${data.materials.map(m=>`<option value="${esc(m.id)}" ${m.id===l.id?'selected':''}>${esc(m.name)} (${esc(m.unit_code)})</option>`).join('')}</select></label>
        <label class="field">كمية لكل وحدة<input class="input ltr" inputmode="decimal" data-rmq="${i}" value="${esc(l.qty)}"></label><button class="icon-btn" aria-label="إزالة البند ${i+1}" data-rmd="${i}">${icon('trash')}</button></div>`).join('') : '<p class="small muted">لا توجد مكونات. أضف خامة للبدء.</p>';
       panel.querySelectorAll('[data-rmi]').forEach(x => x.onchange = () => { draft[x.dataset.rmi].id = x.value; edit(); });
       panel.querySelectorAll('[data-rmq]').forEach(x => x.oninput = () => { draft[x.dataset.rmq].qty = x.value; edit(); });
       panel.querySelectorAll('[data-rmd]').forEach(x => x.onclick = () => { draft.splice(x.dataset.rmd,1); edit(); drawLines(); });
     }
-    get('recipe-add').onclick = () => { if (!data.materials.length) { get('recipe-status').textContent = 'استورد الخامات في مخزن المواد الخام أولاً.'; return; } draft.push({ id:'',qty:'' }); edit(); drawLines(); };
-    get('recipe-save').onclick = async () => {
+    if(!inherited) get('recipe-add').onclick = () => { if (!data.materials.length) { get('recipe-status').textContent = 'استورد الخامات في مخزن المواد الخام أولاً.'; return; } draft.push({ id:'',qty:'' }); edit(); drawLines(); };
+    if(!inherited) get('recipe-save').onclick = async () => {
       const button = get('recipe-save'), msg = get('recipe-status'); button.disabled = true; const sent = JSON.stringify(draft);
-      try { const x = await api('rmRecipeSave',{ product_id:pid, lines: JSON.parse(sent) }); data = { ...x, materials: data.materials }; dirty = sent !== JSON.stringify(draft); msg.textContent = dirty ? 'اتحفظت النسخة السابقة. احفظ تغييراتك الجديدة.' : 'اتحفظت الريسيبي.'; result.textContent = ''; refreshBasis(); }
+      try { const x = await api('rmRecipeSave',{ product_id:pid, lines: JSON.parse(sent) }); if(x.recipe_basis?.inherited){rerender();return;} data = { ...x, materials: data.materials }; dirty = sent !== JSON.stringify(draft); msg.textContent = dirty ? 'اتحفظت النسخة السابقة. احفظ تغييراتك الجديدة.' : 'اتحفظت الريسيبي.'; result.textContent = ''; refreshBasis(); }
       catch(e) { if (!handleLocked(e)) msg.textContent = e.message; } finally { button.disabled = false; }
     };
     let run = 0;
@@ -6650,7 +6955,7 @@ async function recipeViewUnlocked(view, route, configured, rerender) {
       try {
         const x = await api('rmRecipeCalc',{ product_id:pid, anchor_id, qty });
         if (current !== run || dirty) return;
-        get('recipe-cost').textContent = 'تكلفة الوحدة: ' + money(x.cost) + ' ج.م';
+        get('recipe-cost').textContent = costLabel(x);
         const short = x.lines.filter(l => l.short > 0).length;
         result.innerHTML = `<div class="rm-calc-result"><p><strong>${short ? rmNum(short) + ' خامة ناقصة' : 'الرصيد يكفي لكل الخامات'}</strong>${' · ما يعادل ' + recipeNum(x.factor) + ' وحدة من الصنف'}</p>${x.lines.map(l => `<div class="rm-result-line"><div class="rm-title"><strong>${esc(l.name)}</strong><span class="badge ${l.short ? 'bad' : 'ok'}">${l.short ? 'ناقص ' + recipeNum(l.short) + ' ' + esc(l.unit) : 'يكفي'}</span></div><div class="muted">المطلوب ${recipeNum(l.need)} ${esc(l.unit)} · المتاح ${rmNum(l.stock)} ${esc(l.unit)}</div></div>`).join('')}</div>`;
         result.insertAdjacentHTML('beforeend',ppPackageView(x.packaging_usage));
@@ -7293,4 +7598,4 @@ if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
 </script>
 </body>
 </html>
-Displaying index.html. 
+Displaying index.html.
