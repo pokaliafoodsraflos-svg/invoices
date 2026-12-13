@@ -401,10 +401,14 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .qdoc .doc-totals td:first-child{white-space:nowrap}
 .qdoc .doc-totals td:last-child{width:120px}
 .qdoc th,.qdoc td{padding:8px 6px}
-.qdoc th:nth-child(1),.qdoc td:nth-child(1){width:26px}
-.qdoc th:nth-child(5),.qdoc td:nth-child(5){width:52px}
-.qdoc th:nth-child(6),.qdoc td:nth-child(6){width:70px}
-.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:76px}
+.qdoc th{font-size:10.5px;padding:6px 4px}
+.qdoc th:nth-child(1),.qdoc td:nth-child(1){width:24px}
+.qdoc th:nth-child(5),.qdoc td:nth-child(5){width:44px}
+.qdoc th:nth-child(6),.qdoc td:nth-child(6){width:74px}
+.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:82px}
+.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:76px}
+.quote-edit .qe-incl{grid-column:1/-1;margin-top:-2px}
+.quote-edit .qe-incl b{color:var(--ink)}
 .qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
 @media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}}
 .qdoc th{white-space:normal}
@@ -4220,15 +4224,17 @@ function quoteCalc_(q) {
     const qty = num(l.qty), price = num(l.price), rate = quoteRate_(l, p);
     const missing = rate === null;
     const r = missing ? 0 : rate;
-    const gross = qty * price;
-    const net = q.vatIncluded && r > 0 ? gross / (1 + r / 100) : gross;
-    const vat = q.vatIncluded ? gross - net : gross * r / 100;
-    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", qty: qty, price: price, rate: rate, missing: missing, gross: round2(gross), net: round2(net), vat: round2(vat) };
+    // price هو السعر اللي اتكتب في العرض. لو العرض «شامل الضريبة» فهو سعر شامل، وإلا فهو قبل الضريبة.
+    const netUnit = q.vatIncluded && r > 0 ? price / (1 + r / 100) : price;
+    const grossUnit = missing ? null : (q.vatIncluded ? price : price * (1 + r / 100));
+    const net = round2(qty * netUnit);
+    const vat = round2(net * r / 100);
+    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", qty: qty, price: price, rate: rate, missing: missing,
+      netUnit: round2(netUnit), grossUnit: grossUnit === null ? null : round2(grossUnit), net: net, vat: vat, total: round2(net + vat) };
   });
-  const gross = round2(lines.reduce((a, l) => a + l.gross, 0));
-  const net = round2(lines.reduce((a, l) => a + l.net, 0));
-  const vat = q.vatIncluded ? round2(gross - net) : round2(lines.reduce((a, l) => a + l.vat, 0));
-  return { lines: lines, subtotal: net, vat: vat, total: q.vatIncluded ? gross : round2(net + vat), missing: lines.filter(l => l.missing).length };
+  const subtotal = round2(lines.reduce((a, l) => a + l.net, 0));
+  const vat = round2(lines.reduce((a, l) => a + l.vat, 0));
+  return { lines: lines, subtotal: subtotal, vat: vat, total: round2(subtotal + vat), missing: lines.filter(l => l.missing).length };
 }
 function quoteDocHtml(q) {
   const s = state.settings || {}, t = quoteCalc_(q);
@@ -4246,10 +4252,10 @@ function quoteDocHtml(q) {
       <div><span>التاريخ / Date</span><strong>${fmtDate(q.date)}</strong></div>
     </div>
     <table>
-      <thead><tr><th>#</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+      <thead><tr><th>#</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>قبل الضريبة</th><th>شامل الضريبة</th><th>الإجمالي</th></tr></thead>
       <tbody>${t.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
-        <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.price)}</td>
-        <td class="num"><strong>${money(l.gross)}</strong></td></tr>`).join("")}</tbody>
+        <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.netUnit)}</td>
+        <td class="num">${l.missing ? "—" : money(l.grossUnit)}</td><td class="num"><strong>${money(l.net)}</strong></td></tr>`).join("")}</tbody>
     </table>
     <div class="doc-totals"><table>
       <tr><td>الإجمالي قبل الضريبة</td><td class="num">${money(t.subtotal)}</td></tr>
@@ -4278,11 +4284,12 @@ function quoteMobHtml(q) {
     <div class="m-lines">${t.lines.map((l, i) => `<div class="m-line">
       <div class="ml-top"><span class="ml-no">${i + 1}</span>
         <div class="ml-name">${esc(l.name)}</div>
-        <div class="ml-total">${money(l.gross)}</div></div>
+        <div class="ml-total">${money(l.net)}</div></div>
       <div class="ml-sub"><span class="ltr">${esc(l.code || "")}</span><span>${esc(l.unit || "")}</span></div>
       <div class="ml-calc">
         <div>الكمية<b>${qtyFmt(l.qty)}</b></div>
-        <div>السعر<b>${money(l.price)}</b></div>
+        <div>قبل الضريبة<b>${money(l.netUnit)}</b></div>
+        <div>شامل الضريبة<b>${l.missing ? "—" : money(l.grossUnit)}</b></div>
       </div></div>`).join("")}</div>
     <div class="m-totals">
       <div class="tr"><span>الإجمالي قبل الضريبة</span><span>${money(t.subtotal)}</span></div>
@@ -4306,7 +4313,8 @@ VIEWS.quote = async function (view) {
   let term = "";
   const persist = debounce(() => quoteStore_(q), 250);
   const lineOf = id => q.lines.find(l => l.id === id);
-  const rowTotal = (l, t) => { const x = t.lines.find(y => y.id === l.id); return x ? money(x.gross) : money(0); };
+  const rowTotal = (l, t) => { const x = t.lines.find(y => y.id === l.id); return x ? money(x.net) : money(0); };
+  const rowIncl = (l, t) => { const x = t.lines.find(y => y.id === l.id); return x && x.grossUnit !== null ? money(x.grossUnit) : "—"; };
 
   view.innerHTML = `
     <div class="view-head">
@@ -4348,6 +4356,7 @@ VIEWS.quote = async function (view) {
   function paint() {
     const t = quoteCalc_(q);
     $$("[data-line]", $("#q-list")).forEach(el => { el.textContent = rowTotal({ id: el.dataset.line }, t); });
+    $$("[data-incl]", $("#q-list")).forEach(el => { el.textContent = rowIncl({ id: el.dataset.incl }, t); });
     $("#q-count").textContent = t.lines.length + " صنف";
     $("#q-sum").innerHTML = `
       <div class="qs-row"><span>عدد الأصناف</span><span class="num">${t.lines.length}</span></div>
@@ -4383,7 +4392,8 @@ VIEWS.quote = async function (view) {
           <div class="field"><label>الكمية</label><input class="input num q-qty" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.qty : "1")}"></div>
           <div class="field"><label>سعر الوحدة (ج.م)</label><input class="input num q-price" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.price : String(num(p.price)))}"></div>
           ${taxCell(p, l)}
-          <div class="qe-total"><span>إجمالي البند</span><strong class="num" data-line="${esc(p.id)}">${on ? rowTotal(l, t) : money(0)}</strong></div>
+          <div class="qe-total"><span>إجمالي البند قبل الضريبة</span><strong class="num" data-line="${esc(p.id)}">${on ? rowTotal(l, t) : money(0)}</strong></div>
+          <div class="qe-incl tiny muted">سعر الوحدة شامل الضريبة: <b class="num" data-incl="${esc(p.id)}">${on ? rowIncl(l, t) : "—"}</b></div>
         </div>
       </div>`;
     }).join("") : emptyState("box", "لا توجد أصناف", "أضف أصنافاً من شاشة الأصناف الأول");
