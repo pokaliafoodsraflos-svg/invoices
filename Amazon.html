@@ -1,3 +1,4 @@
+
 <!-- ============================================================
      Amazon.html — واجهة تاب أمازون (مصر / أمريكا)
      ملف جديد مستقل. بيتحمّل من index.html وقت فتح التاب بس.
@@ -14,6 +15,12 @@
 .amz-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
 .amz-up .amz-hint{background:var(--accent-soft);color:var(--accent-dark);border-radius:var(--r-sm);padding:8px 10px;font-size:12.5px;line-height:1.65;margin:6px 0 12px}
 .amz-up .field{margin-bottom:10px;min-width:0}
+.amz-range2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.amz-bulk{margin:8px 0}
+.amz-bulk-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.amz-bulk-row:last-child{border-bottom:0}
+.amz-bulk-name{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amz-bulk-row .select{max-width:150px}
 .amz-up input[type=file]{width:100%;max-width:100%;min-width:0}
 .amz-grid>*{min-width:0}
 .amz-up .btn{width:100%;white-space:normal;line-height:1.45;height:auto;min-height:var(--tap);padding:10px 12px}
@@ -152,7 +159,11 @@
     return '<div class="card amz-up">'
       + "<h3>" + esc(title) + "</h3>"
       + '<p class="amz-hint">' + hint + "</p>"
-      + (withPeriod ? '<label class="field">الشهر اللي التقرير بيغطيه<select class="select" id="amz-' + kind + '-period">' + monthOptions(prev, 18, 1) + "</select></label>" : "")
+      + (withPeriod
+        ? '<div class="amz-range2"><label class="field">من شهر<select class="select" id="amz-' + kind + '-pfrom">' + monthOptions(prev, 30, 1) + "</select></label>"
+          + '<label class="field">لشهر<select class="select" id="amz-' + kind + '-pto">' + monthOptions(prev, 30, 1) + "</select></label></div>"
+          + '<p class="tiny muted" style="margin:-4px 0 10px">لو الملف فيه فترته جواه، التطبيق بيقراها ويحطها هنا وتقدر تغيّرها. لو مفيش، اختار انت الشهر — ولو التقرير سنة كاملة اختار من يناير للي شهر انت واقف عنده.</p>'
+        : "")
       + '<label class="field">الملف<input class="input" type="file" id="amz-' + kind + '-file" accept=".csv,.txt,.tsv,text/csv,text/plain" style="padding:8px"></label>'
       + '<label class="field">أو رابط درايف<input class="input" id="amz-' + kind + '-drive" placeholder="https://drive.google.com/file/d/..." dir="ltr"></label>'
       + '<button class="btn btn-primary" id="amz-' + kind + '-go">' + icon("download") + " ارفع " + esc(title) + "</button>"
@@ -172,6 +183,8 @@
       + uploadCard("traffic", "Business Report — Detail Page Sales and Traffic",
         "من Seller Central: Reports ثم Business Reports ثم Detail Page Sales and Traffic by Child Item ثم اختار الشهر ثم Download (CSV) وارفعه هنا مع اختيار نفس الشهر.", true)
       + "</div>"
+      + bulkCard()
+      + "<div id='amz-bulk-out'></div>"
       + '<div class="card"><h3>الشهور المغطاة — ' + AMZ_UI[mk].name + "</h3>"
       + (cov.months.length
         ? '<div class="amz-chips">' + cov.months.map(function (m) { return '<span class="amz-chip ok">' + monthLabel(m) + "</span>"; }).join("") + "</div>"
@@ -184,9 +197,9 @@
       + "</div>"
       + '<div class="card"><h3>آخر الملفات</h3>'
       + ((st.reports || []).filter(function (r) { return r.marketplace === mk; }).length
-        ? '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>النوع</th><th>الفترة</th><th>الملف</th><th class="num">صفوف</th><th class="num">جديد/تحديث</th><th>المصدر</th><th>التاريخ</th></tr></thead><tbody>'
+        ? '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>النوع</th><th>الفترة</th><th>الملف</th><th class="num">صفوف</th><th class="num">جديد/تحديث</th><th>المصدر</th><th>التاريخ</th><th></th></tr></thead><tbody>'
           + (st.reports || []).filter(function (r) { return r.marketplace === mk; }).map(function (r) {
-            return "<tr><td>" + (r.kind === "listings" ? "ليستنج" : "مبيعات") + '</td><td class="ltr tiny">' + esc(r.period || (r.range_from || "لقطة")) + '</td><td class="tiny">' + esc(r.filename) + '</td><td class="num">' + int(r.rows) + '</td><td class="num">' + int(r.added) + "/" + int(r.updated) + "</td><td>" + (r.source === "drive" ? "درايف" : "ملف") + '</td><td class="tiny">' + esc((r.loaded_at || "").replace("T", " ").slice(0, 16)) + "</td></tr>";
+            return "<tr><td>" + (r.kind === "listings" ? "ليستنج" : "مبيعات") + '</td><td class="ltr tiny">' + esc(r.period || (r.range_from || "لقطة")) + '</td><td class="tiny">' + esc(r.filename) + '</td><td class="num">' + int(r.rows) + '</td><td class="num">' + int(r.added) + "/" + int(r.updated) + "</td><td>" + (r.source === "drive" ? "درايف" : "ملف") + '</td><td class="tiny">' + esc((r.loaded_at || "").replace("T", " ").slice(0, 16)) + '</td><td><button class="icon-btn amz-rep-del" data-id="' + esc(r.id) + '" data-kind="' + esc(r.kind) + '" data-per="' + esc(r.period || "لقطة") + '" title="مسح الملف">' + icon("trash") + "</button></td></tr>";
           }).join("") + "</tbody></table></div>"
         : '<p class="small muted">لسه مفيش ملفات مرفوعة.</p>')
       + '<p class="tiny muted" style="margin-top:8px">أي ملف بنفس المحتوى بيتم تجاهله تلقائياً. رفع نفس الشهر بملف جديد بيستبدل صفوف الشهر ده.</p>'
@@ -199,6 +212,178 @@
     $$(".amz-chip[data-gap]").forEach(function (b) {
       b.onclick = function () { gapSheet(b.dataset.gap, b.dataset.from, b.dataset.to); };
     });
+    bindTrafficFile();
+    bindBulk();
+    $$(".amz-rep-del").forEach(function (b) {
+      b.onclick = function () { deleteReport(b.dataset.id, b.dataset.kind, b.dataset.per); };
+    });
+  }
+
+  function bulkCard() {
+    return '<div class="card amz-up"><h3>رفع كذا Business Report مرة واحدة</h3>'
+      + '<p class="amz-hint">اختار كل ملفات الشهور مع بعض. التطبيق بيقرا الفترة من جوه الملف الأول. لو الملف مفيهوش فترة (زي تقرير Business العادي)، بيقترح الشهر من اسم الملف، وانت بتأكده أو تغيّره من القايمة قبل الرفع. كل ملف بيتحفظ لوحده، ولو واحد فيهم فيه مشكلة الباقي بيكمّل.</p>'
+      + '<label class="field">الملفات (تقدر تختار كذا ملف)<input class="input" type="file" id="amz-bulk-files" multiple accept=".csv,.txt,.tsv,text/csv,text/plain" style="padding:8px"></label>'
+      + '<label class="field">أو روابط درايف — كل رابط في سطر<textarea class="input" id="amz-bulk-links" rows="3" dir="ltr" placeholder="https://drive.google.com/file/d/..."></textarea></label>'
+      + '<div id="amz-bulk-list"></div>'
+      + '<button class="btn btn-primary" id="amz-bulk-go" style="margin-top:8px">' + icon("download") + " ارفع الدفعة</button>"
+      + '<p class="small" id="amz-bulk-status" role="status"></p></div>';
+  }
+
+  var BULK = [];
+
+  function periodFromContent(text) {
+    var raw = String(text || "").replace(/^\uFEFF/, "");
+    var lines = raw.split(/\r?\n/);
+    var headIdx = -1;
+    for (var i = 0; i < Math.min(lines.length, 15); i++) {
+      var n = lines[i].toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (n.indexOf("childasin") > -1) { headIdx = i; break; }
+    }
+    var block = lines.slice(0, headIdx > -1 ? headIdx : Math.min(lines.length, 10)).join("\n");
+    var m = block.match(/(20\d{2}-\d{2}-\d{2})\s*(?:to|until|-|–|—|الى|إلى)\s*(20\d{2}-\d{2}-\d{2})/i);
+    if (m) return { from: m[1].slice(0, 7), to: m[2].slice(0, 7), why: "من جوه الملف" };
+    m = block.match(/(\d{1,2})\/(\d{1,2})\/(20\d{2})\s*(?:to|until|-|–|—|الى|إلى)\s*(\d{1,2})\/(\d{1,2})\/(20\d{2})/i);
+    if (m) {
+      var a1 = m[3] + "-" + pad(Number(m[1])), b1 = m[6] + "-" + pad(Number(m[4]));
+      return { from: a1, to: b1, why: "من جوه الملف" };
+    }
+    m = block.match(/(?:report\s*period|reporting\s*period|period|date\s*range|الفترة|فترة التقرير)[^\n]{0,40}?(20\d{2}-\d{2})/i);
+    if (m) return { from: m[1], to: m[1], why: "من جوه الملف" };
+    return null;
+  }
+
+  function monthFromName(name) {
+    var s = String(name || "").toLowerCase();
+    var m = s.match(/(20\d{2})[\s._-]?(0[1-9]|1[0-2])(?!\d)/);
+    if (m) return m[1] + "-" + m[2];
+    m = s.match(/(?:^|[^\d])(0[1-9]|1[0-2])[\s._-](20\d{2})/);
+    if (m) return m[2] + "-" + m[1];
+    var yr = s.match(/(20\d{2})/);
+    if (!yr) return "";
+    var ar = { "يناير": 1, "فبراير": 2, "مارس": 3, "أبريل": 4, "ابريل": 4, "مايو": 5, "يونيو": 6, "يوليو": 7, "أغسطس": 8, "اغسطس": 8, "سبتمبر": 9, "أكتوبر": 10, "اكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12 };
+    var en = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    var mon = 0;
+    Object.keys(ar).forEach(function (k) { if (!mon && s.indexOf(k) > -1) mon = ar[k]; });
+    if (!mon) { var mm = s.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/); if (mm) mon = en[mm[1]]; }
+    if (!mon) return "";
+    return yr[1] + "-" + (mon < 10 ? "0" + mon : String(mon));
+  }
+
+  function drawBulkList() {
+    var box = $("#amz-bulk-list");
+    if (!box) return;
+    if (!BULK.length) { box.innerHTML = ""; return; }
+    box.innerHTML = '<div class="amz-bulk">' + BULK.map(function (b, i) {
+      return '<div class="amz-bulk-row"><div class="amz-bulk-name" title="' + esc(b.name) + '">' + esc(b.name) + (b.detected ? ' <span class="badge ok tiny">' + esc(b.why || "اتقرأ") + "</span>" : ' <span class="badge warn tiny">حدده</span>') + "</div>"
+        + '<select class="select" data-bulk="' + i + '">' + monthOptions(b.period, 30, 1) + "</select></div>";
+    }).join("") + "</div>";
+    $$("#amz-bulk-list select[data-bulk]").forEach(function (sel) {
+      sel.onchange = function () { var b = BULK[Number(sel.dataset.bulk)]; b.period = sel.value; b.detected = false; b.why = ""; drawBulkList(); };
+    });
+  }
+
+  function bindTrafficFile() {
+    var inp = $("#amz-traffic-file");
+    if (!inp) return;
+    inp.onchange = async function () {
+      var f = inp.files && inp.files[0];
+      var out = $("#amz-traffic-out");
+      if (!f) return;
+      var det = null;
+      try { det = periodFromContent(await f.text()); } catch (e) { det = null; }
+      if (det) {
+        $("#amz-traffic-pfrom").value = det.from;
+        $("#amz-traffic-pto").value = det.to;
+        ST.trafficLocked = false;
+        if (out) out.innerHTML = '<span class="badge ok">الفترة اتقرأت من الملف</span> <span class="small ltr">' + esc(det.from) + " → " + esc(det.to) + '</span> <span class="small muted">(تقدر تغيّرها)</span>';
+      } else {
+        ST.trafficLocked = true;
+        if (out) out.innerHTML = '<span class="badge warn">الملف مفيهوش فترة</span> <span class="small">اختار الشهر بنفسك قبل الرفع.</span>';
+      }
+    };
+    ["#amz-traffic-pfrom", "#amz-traffic-pto"].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.onchange = function () { ST.trafficLocked = true; };
+    });
+  }
+
+  function bindBulk() {
+    var inp = $("#amz-bulk-files");
+    if (inp) inp.onchange = async function () {
+      var files = Array.prototype.slice.call(inp.files || []);
+      BULK = [];
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        var det = null, why = "";
+        try { det = periodFromContent(await f.text()); } catch (e) { det = null; }
+        if (det) why = det.why;
+        var m = det ? det.from : monthFromName(f.name);
+        if (!det && m) why = "من اسم الملف (راجعها)";
+        BULK.push({ file: f, name: f.name, period: m || (ST.status && ST.status.prev_month) || "", detected: !!m, why: why });
+      }
+      drawBulkList();
+    };
+    var go = $("#amz-bulk-go");
+    if (go) go.onclick = runBulk;
+  }
+
+  async function runBulk() {
+    var st = $("#amz-bulk-status"), out = $("#amz-bulk-out"), go = $("#amz-bulk-go");
+    var links = ($("#amz-bulk-links").value || "").split(/\s+/).filter(function (x) { return /^https?:\/\//.test(x); });
+    if (!BULK.length && !links.length) { toast("اختار ملفات أو حط روابط درايف", "err"); return; }
+    var items = [];
+    var big = false;
+    for (var i = 0; i < BULK.length; i++) {
+      var b = BULK[i];
+      if (!b.period) { toast("حدد شهر لكل ملف: " + b.name, "err"); return; }
+      if (b.file.size > 5 * 1024 * 1024) big = true;
+      items.push({ filename: b.name, period_from: b.period, period_to: b.period, content: await b.file.text() });
+    }
+    if (big) { toast("فيه ملف أكبر من 5 ميجا", "err"); return; }
+    links.forEach(function (u) { items.push({ drive_url: u, period_from: "", period_to: "" }); });
+    go.disabled = true;
+    var old = go.innerHTML;
+    go.innerHTML = "جارٍ الرفع… (" + items.length + ")";
+    st.textContent = "";
+    try {
+      var r = await api("amzBulkUpload", { marketplace: ST.mk, items: items });
+      out.innerHTML = '<div class="card"><h3>نتيجة الدفعة</h3>'
+        + '<div class="amz-mini" style="margin-bottom:8px"><span class="badge ok">اترفع ' + r.imported + '</span>'
+        + '<span class="badge warn">مكرر ' + r.duplicates + '</span>'
+        + '<span class="badge bad">فشل ' + r.failed + "</span></div>"
+        + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الملف</th><th>الشهر</th><th>النتيجة</th><th class="num">صفوف</th></tr></thead><tbody>'
+        + r.results.map(function (x) {
+          var badge = !x.ok ? '<span class="badge bad">فشل</span>' : (x.duplicate ? '<span class="badge warn">مكرر — اتجاهل</span>' : '<span class="badge ok">اترفع</span>');
+          var note = !x.ok ? esc(x.error) : (x.duplicate ? esc(x.message || "") : ((x.period_source ? '<span class="tiny muted">' + esc(x.period_source) + "</span> " : "") + (x.overlap && x.overlap.length ? '<span style="color:var(--warn)">تنبيه تداخل: ' + esc(x.overlap.join(" ، ")) + "</span>" : "")));
+          return '<tr><td class="tiny">' + esc(x.file) + '</td><td class="ltr tiny">' + esc(x.period || "—") + '</td><td class="small">' + badge + " " + note + '</td><td class="num">' + int(x.rows || 0) + "</td></tr>";
+        }).join("") + "</tbody></table></div></div>";
+      BULK = [];
+      $("#amz-bulk-files").value = "";
+      $("#amz-bulk-links").value = "";
+      drawBulkList();
+      await reload();
+      if ($("#amz-bulk-out")) $("#amz-bulk-out").innerHTML = out.innerHTML;
+    } catch (e) {
+      st.innerHTML = '<span class="badge bad">الدفعة مرفوضة</span> <span class="small">' + esc(e.message || "خطأ") + "</span>";
+    } finally {
+      go.disabled = false; go.innerHTML = old;
+    }
+  }
+
+  async function deleteReport(id, kind, period) {
+    var what = kind === "traffic" ? "بيانات المبيعات بتاعة " + period : "لقطة الليستنج";
+    var okDel = await confirmDlg({
+      title: "مسح الملف",
+      message: "هيمسح " + what + " من الشيت نهائي، والسجل بتاعه. بعدها تقدر ترفع نفس الملف تاني بالفترة الصح. باقي الملفات مش هتتأثر. متأكد؟",
+      okText: "مسح",
+      danger: true
+    });
+    if (!okDel) return;
+    try {
+      var r = await api("amzReportDelete", { id: id });
+      toast("اتمسح: " + int(r.removed_traffic || r.removed_listings || 0) + " صف", "ok");
+      await reload();
+    } catch (e) { toast(e.message || "تعذر المسح", "err"); }
   }
 
   function gapSheet(period, from, to) {
@@ -211,8 +396,9 @@
       closeOverlay();
       ST.tab = "upload";
       draw();
-      var sel = $("#amz-traffic-period");
-      if (sel) sel.value = period;
+      var f = $("#amz-traffic-pfrom"), t = $("#amz-traffic-pto");
+      if (f) f.value = period;
+      if (t) t.value = period;
       var card = $("#amz-traffic-file");
       if (card) card.scrollIntoView({ block: "center" });
     };
@@ -223,12 +409,13 @@
     var btn = $("#amz-" + kind + "-go");
     var fileEl = $("#amz-" + kind + "-file");
     var driveEl = $("#amz-" + kind + "-drive");
-    var perEl = $("#amz-" + kind + "-period");
+    var fromEl = $("#amz-" + kind + "-pfrom");
+    var toEl = $("#amz-" + kind + "-pto");
     var file = fileEl && fileEl.files && fileEl.files[0];
     var url = ((driveEl && driveEl.value) || "").trim();
     if (!file && !url) { toast("اختار ملف أو حط رابط درايف", "err"); return; }
     var payload = { kind: kind, marketplace: ST.mk, drive_url: url, filename: "" };
-    if (perEl) payload.period = perEl.value;
+    if (fromEl && toEl) { payload.period_from = fromEl.value; payload.period_to = toEl.value; payload.period_locked = !!ST.trafficLocked; }
     if (file) {
       if (file.size > 5 * 1024 * 1024) { toast("الملف أكبر من 5 ميجا", "err"); return; }
       try { payload.content = await file.text(); } catch (e) { toast("تعذر قراءة الملف", "err"); return; }
@@ -246,6 +433,7 @@
       } else {
         out.innerHTML = '<span class="badge ok">تم</span> <span class="small">' + int(r.rows) + " صنف • " + int(r.added) + " جديد • " + int(r.updated) + " تحديث"
           + (r.removed ? " • " + int(r.removed) + " اتشال" : "")
+          + (r.months && r.months > 1 ? " • الفترة: " + esc(r.period_from) + " → " + esc(r.period_to) : "")
           + (r.marketplace_changed ? " • اتسجل على " + esc((AMZ_UI[r.marketplace] || {}).name || r.marketplace) + " (" + esc(r.detected_by || "") + ")" : "")
           + "</span>";
         await reload();
@@ -264,9 +452,8 @@
     var months = cov.months || [];
     if (!ST.from) ST.from = months[0] || st.prev_month || "";
     if (!ST.to) ST.to = months[months.length - 1] || st.prev_month || "";
-    var opts = function (sel) {
-      return (months.length ? months : [st.prev_month]).map(function (m) { return '<option value="' + m + '"' + (m === sel ? " selected" : "") + ">" + monthLabel(m) + "</option>"; }).join("");
-    };
+    /* القايمة من التقويم مش من البيانات، عشان الاختيار يتحرك حتى لو فيه شهر واحد مرفوع */
+    var opts = function (sel) { return monthOptions(sel, 30, 1); };
     box.innerHTML = '<div class="card"><div class="amz-filters">'
       + '<label class="field">من شهر<select class="select" id="amz-from">' + opts(ST.from) + "</select></label>"
       + '<label class="field">لشهر<select class="select" id="amz-to">' + opts(ST.to) + "</select></label>"
@@ -278,8 +465,16 @@
       + '<option value="sps"' + (ST.metric === "sps" ? " selected" : "") + ">مبيع لكل زيارة</option>"
       + "</select></label></div></div>"
       + '<div id="amz-dash-body"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>';
-    $("#amz-from").onchange = function (e) { ST.from = e.target.value; loadDash(); };
-    $("#amz-to").onchange = function (e) { ST.to = e.target.value; loadDash(); };
+    $("#amz-from").onchange = function (e) {
+      ST.from = e.target.value;
+      if (ST.to < ST.from) ST.to = ST.from;   /* من > لـ؟ نظبطها بدل ما نعرض فاضي */
+      drawDash();
+    };
+    $("#amz-to").onchange = function (e) {
+      ST.to = e.target.value;
+      if (ST.from > ST.to) ST.from = ST.to;
+      drawDash();
+    };
     $("#amz-metric").onchange = function (e) { ST.metric = e.target.value; loadDash(); };
     await loadDash();
   }
@@ -302,7 +497,8 @@
     var metricVal = function (r) {
       return d.metric === "sales" ? fmtM(r.sales) : d.metric === "units" ? int(r.units) : d.metric === "sessions" ? int(r.sessions) : d.metric === "conv" ? r.conv + "%" : fmtM(r.sps);
     };
-    box.innerHTML = '<div class="kpis">'
+    box.innerHTML = (d.multi_month ? '<div class="card" style="border-color:#f0d9a8;background:var(--warn-soft);margin-bottom:12px"><p class="small" style="margin:0">فيه تقرير مرفوع بيغطي أكتر من شهر. الأرقام هنا إجمالي الفترة اللي التقرير بيغطيها، وبتتحسب مرة واحدة في الفترة المختارة — مش مقسومة على الشهور.</p></div>' : "")
+      + '<div class="kpis">'
       + kpi("المبيعات", fmtM(d.totals.sales), monthLabel(d.from) + " → " + monthLabel(d.to))
       + kpi("الوحدات", int(d.totals.units), int(d.totals.items) + " طلب")
       + kpi("الزيارات", int(d.totals.sessions), int(d.totals.page_views) + " مشاهدة")
@@ -318,13 +514,13 @@
       }).join("") || '<p class="small muted">مفيش</p>')
       + "</div></div>"
       + '<div class="card"><h3>كل الأصناف (' + d.rows.length + ")</h3>"
-      + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الصنف</th><th class="num">وحدات</th><th class="num">مبيعات</th><th class="num">زيارات</th><th class="num">تحويل</th><th class="num hide-sm">مبيع/زيارة</th><th class="num hide-sm">باي بوكس</th><th class="hide-sm">الشهور</th></tr></thead><tbody>'
+      + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الصنف</th><th class="num">وحدات</th><th class="num">مبيعات</th><th class="num">زيارات</th><th class="num">تحويل</th><th class="num hide-sm">مبيع/زيارة</th><th class="num hide-sm">باي بوكس</th><th class="hide-sm">الفترة</th></tr></thead><tbody>'
       + d.rows.map(function (r) {
         return "<tr><td><div class=\"amz-rank-title\">" + esc(r.title || r.asin) + '</div><div class="tiny muted ltr">' + esc(r.asin) + (r.multi ? ' <span class="badge warn tiny">أكتر من SKU</span>' : "") + "</div>"
           + '<div class="amz-bar"><span style="width:' + Math.max(2, Math.round(r.sales / maxSales * 100)) + '%"></span></div></td>'
           + '<td class="num">' + int(r.units) + '</td><td class="num">' + fmtM(r.sales) + '</td><td class="num">' + int(r.sessions) + "</td>"
           + '<td class="num">' + r.conv + '%</td><td class="num hide-sm">' + fmtM(r.sps) + '</td><td class="num hide-sm">' + (r.buybox ? r.buybox + "%" : "—") + "</td>"
-          + '<td class="tiny ltr hide-sm">' + r.months.length + "</td></tr>";
+          + '<td class="tiny ltr hide-sm">' + (r.ranges && r.ranges.length ? esc(r.ranges.join(" ، ")) : r.months.length) + "</td></tr>";
       }).join("") + "</tbody></table></div>"
       + '<p class="tiny muted" style="margin-top:8px">الزيارات بتتحسب مرة واحدة لكل ASIN في الشهر (أمازون بتكررها على صفوف الـ SKU)، والوحدات والمبيعات مجموع. أقل ٣ بيتحسب من الأصناف اللي ليها زيارات أو مبيعات.</p></div>';
   }
@@ -461,7 +657,7 @@
           db.amzDemo.listings.push({ marketplace: mk, asin: a[0], sku: a[2], title: a[1], price: [200, 225, 150, 360, 285, 150, 250, 150][i], quantity: i === 6 ? 0 : 40, status: i === 3 ? "Inactive" : "Active", item_condition: "11", open_date: "2025-07-23 13:04:04 EEST", fulfillment_channel: "AMAZON_EU", listing_id: "0821HP" + i, product_id: a[0], image_url: "", snapshot_at: "", snapshot_hash: "", updated_at: "" });
         });
         db.amzDemo.traffic = db.amzDemo.traffic.concat(demoRows(mk));
-        db.amzDemo.reports.push({ kind: "traffic", marketplace: mk, period: demoMonths()[2], range_from: "", range_to: "", filename: "BusinessReport-demo.csv", rows: 8, added: 8, updated: 0, removed: 0, source: "file", loaded_at: new Date().toISOString() });
+        db.amzDemo.reports.push({ id: "rep_" + mk + "_demo", kind: "traffic", marketplace: mk, period: demoMonths()[2], range_from: "", range_to: "", filename: "BusinessReport-demo.csv", rows: 8, added: 8, updated: 0, removed: 0, source: "file", loaded_at: new Date().toISOString() });
       });
       Mock.save();
     }
@@ -539,6 +735,23 @@
       db.amzDemo.chk = db.amzDemo.chk.concat(added);
       Mock.save();
       return ok({ added: added.length, updated: 0, total: added.length });
+    }
+    if (action === "amzBulkUpload") {
+      var items = p.items || [];
+      var results = items.map(function (it) {
+        var nm = it.filename || "";
+        var mm = (nm.match(/(20\d{2})-(0[1-9]|1[0-2])/) || [])[0] || it.period_from || "";
+        return { file: nm || "رابط درايف", ok: true, duplicate: false, period: mm, rows: 8, added: 8, updated: 0, overlap: [] };
+      });
+      return ok({ total: results.length, imported: results.length, duplicates: 0, failed: 0, results: results });
+    }
+    if (action === "amzReportDelete") {
+      var rep = db.amzDemo.reports.filter(function (r) { return r.id === p.id; })[0];
+      if (!rep) throw new Error("الملف مش موجود في السجل.");
+      db.amzDemo.reports = db.amzDemo.reports.filter(function (r) { return r.id !== p.id; });
+      if (rep.kind === "traffic") db.amzDemo.traffic = db.amzDemo.traffic.filter(function (r) { return !(r.marketplace === rep.marketplace && r.period === rep.period); });
+      Mock.save();
+      return ok({ removed_traffic: 8, removed_listings: 0 });
     }
     if (action === "amzChecklistSave") {
       var row = db.amzDemo.chk.filter(function (r) { return r.id === p.id; })[0];
