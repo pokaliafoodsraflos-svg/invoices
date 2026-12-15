@@ -1,0 +1,573 @@
+<!-- ============================================================
+     Amazon.html — واجهة تاب أمازون (مصر / أمريكا)
+     ملف جديد مستقل. بيتحمّل من index.html وقت فتح التاب بس.
+     قراءة وتحليل بس: مابيولّدش ولا بيعدّل أي فاتورة أو قيمة.
+     ============================================================ -->
+<style>
+.amz-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.amz-top .segmented{margin:0}
+.amz-who{display:flex;align-items:center;gap:8px;font-size:14px}
+.amz-who svg{width:18px;height:18px;color:var(--accent)}
+.amz-mini{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.amz-tabs{margin:10px 0 0}
+.amz-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.amz-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.amz-up .amz-hint{background:var(--accent-soft);color:var(--accent-dark);border-radius:var(--r-sm);padding:8px 10px;font-size:12.5px;line-height:1.65;margin:6px 0 12px}
+.amz-up .field{margin-bottom:10px;min-width:0}
+.amz-up input[type=file]{width:100%;max-width:100%;min-width:0}
+.amz-grid>*{min-width:0}
+.amz-up .btn{width:100%;white-space:normal;line-height:1.45;height:auto;min-height:var(--tap);padding:10px 12px}
+.amz-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.amz-filters .field{min-width:140px;margin:0}
+.amz-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.amz-chip{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);background:transparent;color:inherit}
+.amz-chip.ok{background:var(--accent-soft);color:var(--accent-dark);border-color:transparent}
+.amz-chip.gap{background:var(--warn-soft);color:var(--warn);border-color:#f0d9a8;cursor:pointer}
+.amz-tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+.amz-table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+.amz-table th{text-align:right;font-weight:700;color:var(--muted);font-size:12px;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.amz-table td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere;word-break:break-word}
+.amz-table tr:last-child td{border-bottom:0}
+.amz-rank{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.amz-rank:last-child{border-bottom:0}
+.amz-rank strong{white-space:nowrap}
+.amz-num{width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent-dark);display:grid;place-items:center;font-size:12px;font-weight:700;flex:0 0 auto}
+.amz-num.bad{background:var(--warn-soft);color:var(--warn)}
+.amz-rank-main{flex:1;min-width:0}
+.amz-rank-title{font-weight:600;font-size:13px;line-height:1.45;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.amz-bar{height:6px;background:var(--line);border-radius:999px;overflow:hidden;margin-top:6px}
+.amz-bar span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.amz-range{font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;text-align:center;font-size:14px;margin:8px 0}
+@media (max-width:820px){
+  .amz-check{display:block}
+  .amz-check thead{display:none}
+  .amz-check tr{display:block;border:1px solid var(--line);border-radius:12px;margin:0 0 10px;padding:10px 12px;background:var(--card)}
+  .amz-check td{display:block;border:0;padding:3px 0}
+  .amz-check td:first-child{border-bottom:1px dashed var(--line);padding-bottom:6px;margin-bottom:4px}
+  .amz-check td:last-child{padding-top:6px}
+  .amz-check td:last-child .icon-btn{width:auto;padding:0 10px;height:36px;border:1px solid var(--line);border-radius:10px}
+  .amz-grid,.amz-grid2{grid-template-columns:1fr}
+  .amz-table{min-width:0;font-size:12.5px}
+  .amz-table .hide-sm{display:none}
+  .amz-table th,.amz-table td{padding:8px 5px}
+}
+</style>
+<script>
+(function () {
+  "use strict";
+  var AMZ_UI = { EG: { name: "مصر", cur: "ج.م" }, US: { name: "أمريكا", cur: "$" } };
+  var ST = { mk: "EG", tab: "upload", metric: "sales", from: "", to: "", status: null };
+
+  function money(v, cur, mk) {
+    var n = num(v);
+    var s = new Intl.NumberFormat("en-EG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.round(n * 100) / 100);
+    return cur === "USD" ? "$" + s : s + " " + ((AMZ_UI[mk] || {}).cur || "ج.م");
+  }
+  function int(v) { return new Intl.NumberFormat("en-EG", { maximumFractionDigits: 0 }).format(num(v)); }
+  var MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  function monthLabel(m) {
+    if (!m) return "—";
+    var y = Number(String(m).slice(0, 4)), mo = Number(String(m).slice(5, 7));
+    return (MONTHS[mo - 1] || m) + " " + y;
+  }
+  function monthOptions(sel, back, fwd) {
+    var out = [], d = new Date();
+    d.setDate(1);
+    for (var i = (fwd || 0); i >= -(back || 18); i--) {
+      var x = new Date(d.getFullYear(), d.getMonth() + i, 1);
+      var v = x.getFullYear() + "-" + pad(x.getMonth() + 1);
+      out.push('<option value="' + v + '"' + (v === sel ? " selected" : "") + ">" + monthLabel(v) + "</option>");
+    }
+    return out.join("");
+  }
+
+  async function view(root, mk) {
+    ST.mk = (String(mk || "").toUpperCase() === "US") ? "US" : "EG";
+    ST.tab = "upload";
+    ST.status = null;
+    ST.from = ""; ST.to = "";
+    root.innerHTML = '<div id="amz-root"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>';
+    await reload();
+  }
+
+  async function reload() {
+    var root = $("#amz-root");
+    if (!root) return;
+    var want = ST.mk;
+    var st = null;
+    try { st = await api("amzStatus", {}); }
+    catch (e) {
+      root.innerHTML = '<div class="card" style="border-color:var(--danger);background:var(--danger-soft)">'
+        + "<h3>تاب أمازون محتاج تجهيز</h3><p class=\"small\">" + esc(e.message || "تعذر التحميل") + "</p>"
+        + '<button class="btn btn-primary btn-sm" id="amz-setup" style="margin-top:10px">تجهيز شيتات أمازون</button></div>';
+      var b = $("#amz-setup");
+      if (b) b.onclick = async function () {
+        b.disabled = true; b.textContent = "جارٍ التجهيز…";
+        try { await api("amzSetup", {}); await reload(); }
+        catch (e2) { toast(e2.message || "تعذر التجهيز", "err"); b.disabled = false; }
+      };
+      return;
+    }
+    if (ST.mk !== want) return;
+    ST.status = st;
+    draw();
+  }
+
+  function draw() {
+    var root = $("#amz-root");
+    if (!root) return;
+    var st = ST.status || { coverage: {}, counts: {}, reports: [] };
+    var mk = ST.mk;
+    var c = (st.counts || {})[mk] || {};
+    var cov = (st.coverage || {})[mk] || { months: [], missing: [] };
+    root.innerHTML =
+      '<div class="card" style="padding:12px 14px">'
+      + '<div class="amz-top"><div class="amz-who">' + icon("amz") + "<strong>أمازون " + AMZ_UI[mk].name + '</strong><span class="tiny muted ltr">' + (mk === "EG" ? "amazon.eg" : "amazon.com") + '</span></div>'
+      + '<div class="amz-mini">'
+      + '<span class="badge ' + (c.listings ? "ok" : "mute") + '">' + int(c.listings) + " ليستنج</span>"
+      + '<span class="badge ' + (cov.months.length ? "ok" : "warn") + '">' + cov.months.length + " شهر</span>"
+      + '<span class="badge ' + (cov.missing && cov.missing.length ? "warn" : "ok") + '">' + ((cov.missing || []).length) + " شهر ناقص</span>"
+      + '<span class="badge ' + (c.open ? "warn" : "ok") + '">' + int(c.open || 0) + " مفتوح في التشيك ليست</span>"
+      + "</div></div>"
+      + '<div class="segmented amz-tabs" id="amz-tabs">'
+      + '<button data-t="upload" class="' + (ST.tab === "upload" ? "active" : "") + '">رفع التقارير</button>'
+      + '<button data-t="check" class="' + (ST.tab === "check" ? "active" : "") + '">التشيك ليست</button>'
+      + '<button data-t="dash" class="' + (ST.tab === "dash" ? "active" : "") + '">الداشبورد</button>'
+      + "</div></div>"
+      + '<div id="amz-body"></div>';
+    $("#amz-tabs").onclick = function (e) {
+      var b = e.target.closest("button[data-t]");
+      if (!b) return;
+      ST.tab = b.dataset.t; draw();
+    };
+    if (ST.tab === "upload") drawUpload();
+    else if (ST.tab === "dash") drawDash();
+    else drawCheck();
+  }
+
+  /* ---------- رفع التقارير ---------- */
+  function uploadCard(kind, title, hint, withPeriod) {
+    var st = ST.status || {};
+    var prev = st.prev_month || "";
+    return '<div class="card amz-up">'
+      + "<h3>" + esc(title) + "</h3>"
+      + '<p class="amz-hint">' + hint + "</p>"
+      + (withPeriod ? '<label class="field">الشهر اللي التقرير بيغطيه<select class="select" id="amz-' + kind + '-period">' + monthOptions(prev, 18, 1) + "</select></label>" : "")
+      + '<label class="field">الملف<input class="input" type="file" id="amz-' + kind + '-file" accept=".csv,.txt,.tsv,text/csv,text/plain" style="padding:8px"></label>'
+      + '<label class="field">أو رابط درايف<input class="input" id="amz-' + kind + '-drive" placeholder="https://drive.google.com/file/d/..." dir="ltr"></label>'
+      + '<button class="btn btn-primary" id="amz-' + kind + '-go">' + icon("download") + " ارفع " + esc(title) + "</button>"
+      + '<p class="small" id="amz-' + kind + '-out" role="status"></p></div>';
+  }
+
+  function drawUpload() {
+    var box = $("#amz-body");
+    var st = ST.status || { coverage: {}, counts: {}, reports: [] };
+    var mk = ST.mk;
+    var cov = (st.coverage || {})[mk] || { months: [], missing: [] };
+    var missing = cov.missing || [];
+    box.innerHTML =
+      '<div class="amz-grid">'
+      + uploadCard("listings", "All Listings Report",
+        "من Seller Central: Inventory ثم Inventory Reports ثم All Listings Report ثم اختار الماركتبليس ثم Request Report ثم نزّل الملف (txt) وارفعه هنا.")
+      + uploadCard("traffic", "Business Report — Detail Page Sales and Traffic",
+        "من Seller Central: Reports ثم Business Reports ثم Detail Page Sales and Traffic by Child Item ثم اختار الشهر ثم Download (CSV) وارفعه هنا مع اختيار نفس الشهر.", true)
+      + "</div>"
+      + '<div class="card"><h3>الشهور المغطاة — ' + AMZ_UI[mk].name + "</h3>"
+      + (cov.months.length
+        ? '<div class="amz-chips">' + cov.months.map(function (m) { return '<span class="amz-chip ok">' + monthLabel(m) + "</span>"; }).join("") + "</div>"
+        : '<p class="small muted">مفيش شهور مرفوعة للماركتبليس ده.</p>')
+      + (missing.length
+        ? '<div style="margin-top:12px"><p class="small" style="color:var(--warn)"><strong>ناقص ' + missing.length + " شهر — دوس على الشهر تشوف الفترة اللي تختارها بالظبط:</strong></p>"
+          + '<div class="amz-chips">' + missing.map(function (m) { return '<button class="amz-chip gap" data-gap="' + m.period + '" data-from="' + m.from + '" data-to="' + m.to + '">' + monthLabel(m.period) + " — ناقص</button>"; }).join("") + "</div></div>"
+        : (cov.months.length ? '<p class="small" style="color:var(--accent)">مفيش شهور ناقصة في الفترة ' + esc(cov.window || "") + ".</p>" : ""))
+      + (cov.listings_snapshot ? '<p class="tiny muted" style="margin-top:10px">آخر All Listings Report: ' + esc(String(cov.listings_snapshot).replace("T", " ").slice(0, 16)) + "</p>" : "")
+      + "</div>"
+      + '<div class="card"><h3>آخر الملفات</h3>'
+      + ((st.reports || []).filter(function (r) { return r.marketplace === mk; }).length
+        ? '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>النوع</th><th>الفترة</th><th>الملف</th><th class="num">صفوف</th><th class="num">جديد/تحديث</th><th>المصدر</th><th>التاريخ</th></tr></thead><tbody>'
+          + (st.reports || []).filter(function (r) { return r.marketplace === mk; }).map(function (r) {
+            return "<tr><td>" + (r.kind === "listings" ? "ليستنج" : "مبيعات") + '</td><td class="ltr tiny">' + esc(r.period || (r.range_from || "لقطة")) + '</td><td class="tiny">' + esc(r.filename) + '</td><td class="num">' + int(r.rows) + '</td><td class="num">' + int(r.added) + "/" + int(r.updated) + "</td><td>" + (r.source === "drive" ? "درايف" : "ملف") + '</td><td class="tiny">' + esc((r.loaded_at || "").replace("T", " ").slice(0, 16)) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+        : '<p class="small muted">لسه مفيش ملفات مرفوعة.</p>')
+      + '<p class="tiny muted" style="margin-top:8px">أي ملف بنفس المحتوى بيتم تجاهله تلقائياً. رفع نفس الشهر بملف جديد بيستبدل صفوف الشهر ده.</p>'
+      + "</div>";
+
+    ["listings", "traffic"].forEach(function (kind) {
+      var btn = $("#amz-" + kind + "-go");
+      if (btn) btn.onclick = function () { doUpload(kind); };
+    });
+    $$(".amz-chip[data-gap]").forEach(function (b) {
+      b.onclick = function () { gapSheet(b.dataset.gap, b.dataset.from, b.dataset.to); };
+    });
+  }
+
+  function gapSheet(period, from, to) {
+    openSheet('<div class="sheet-head"><h3>' + monthLabel(period) + ' — ناقص</h3><button class="icon-btn" data-close>' + icon("x") + "</button></div>"
+      + '<p class="small">في Seller Central اختار الفترة دي بالظبط في تقرير Business:</p>'
+      + '<div class="amz-range">' + esc(from) + " → " + esc(to) + "</div>"
+      + '<p class="tiny muted">لو التقرير بيسمح بتاريخ واحد، اختار ' + esc(from) + " كبداية و " + esc(to) + " كنهاية.</p>"
+      + '<button class="btn btn-primary" id="amz-gap-use" style="margin-top:10px">ارفع الشهر ده دلوقتي</button>');
+    $("#amz-gap-use").onclick = function () {
+      closeOverlay();
+      ST.tab = "upload";
+      draw();
+      var sel = $("#amz-traffic-period");
+      if (sel) sel.value = period;
+      var card = $("#amz-traffic-file");
+      if (card) card.scrollIntoView({ block: "center" });
+    };
+  }
+
+  async function doUpload(kind) {
+    var out = $("#amz-" + kind + "-out");
+    var btn = $("#amz-" + kind + "-go");
+    var fileEl = $("#amz-" + kind + "-file");
+    var driveEl = $("#amz-" + kind + "-drive");
+    var perEl = $("#amz-" + kind + "-period");
+    var file = fileEl && fileEl.files && fileEl.files[0];
+    var url = ((driveEl && driveEl.value) || "").trim();
+    if (!file && !url) { toast("اختار ملف أو حط رابط درايف", "err"); return; }
+    var payload = { kind: kind, marketplace: ST.mk, drive_url: url, filename: "" };
+    if (perEl) payload.period = perEl.value;
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) { toast("الملف أكبر من 5 ميجا", "err"); return; }
+      try { payload.content = await file.text(); } catch (e) { toast("تعذر قراءة الملف", "err"); return; }
+      payload.filename = file.name || "";
+    }
+    btn.disabled = true;
+    var old = btn.innerHTML;
+    btn.innerHTML = "جارٍ الرفع…";
+    out.innerHTML = "";
+    try {
+      var r = await api("amzUpload", payload);
+      if (r.duplicate) {
+        out.innerHTML = '<span class="badge warn">ملف مكرر</span> <span class="small">' + esc(r.message) + "</span>";
+        btn.disabled = false; btn.innerHTML = old;
+      } else {
+        out.innerHTML = '<span class="badge ok">تم</span> <span class="small">' + int(r.rows) + " صنف • " + int(r.added) + " جديد • " + int(r.updated) + " تحديث"
+          + (r.removed ? " • " + int(r.removed) + " اتشال" : "")
+          + (r.marketplace_changed ? " • اتسجل على " + esc((AMZ_UI[r.marketplace] || {}).name || r.marketplace) + " (" + esc(r.detected_by || "") + ")" : "")
+          + "</span>";
+        await reload();
+      }
+    } catch (e) {
+      out.innerHTML = '<span class="badge bad">مش اترفع</span> <span class="small">' + esc(e.message || "خطأ") + "</span>";
+      btn.disabled = false; btn.innerHTML = old;
+    }
+  }
+
+  /* ---------- الداشبورد ---------- */
+  async function drawDash() {
+    var box = $("#amz-body");
+    var st = ST.status || {};
+    var cov = (st.coverage || {})[ST.mk] || { months: [] };
+    var months = cov.months || [];
+    if (!ST.from) ST.from = months[0] || st.prev_month || "";
+    if (!ST.to) ST.to = months[months.length - 1] || st.prev_month || "";
+    var opts = function (sel) {
+      return (months.length ? months : [st.prev_month]).map(function (m) { return '<option value="' + m + '"' + (m === sel ? " selected" : "") + ">" + monthLabel(m) + "</option>"; }).join("");
+    };
+    box.innerHTML = '<div class="card"><div class="amz-filters">'
+      + '<label class="field">من شهر<select class="select" id="amz-from">' + opts(ST.from) + "</select></label>"
+      + '<label class="field">لشهر<select class="select" id="amz-to">' + opts(ST.to) + "</select></label>"
+      + '<label class="field">الترتيب حسب<select class="select" id="amz-metric">'
+      + '<option value="sales"' + (ST.metric === "sales" ? " selected" : "") + ">المبيعات</option>"
+      + '<option value="units"' + (ST.metric === "units" ? " selected" : "") + ">الوحدات</option>"
+      + '<option value="sessions"' + (ST.metric === "sessions" ? " selected" : "") + ">الزيارات</option>"
+      + '<option value="conv"' + (ST.metric === "conv" ? " selected" : "") + ">نسبة التحويل</option>"
+      + '<option value="sps"' + (ST.metric === "sps" ? " selected" : "") + ">مبيع لكل زيارة</option>"
+      + "</select></label></div></div>"
+      + '<div id="amz-dash-body"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>';
+    $("#amz-from").onchange = function (e) { ST.from = e.target.value; loadDash(); };
+    $("#amz-to").onchange = function (e) { ST.to = e.target.value; loadDash(); };
+    $("#amz-metric").onchange = function (e) { ST.metric = e.target.value; loadDash(); };
+    await loadDash();
+  }
+
+  async function loadDash() {
+    var box = $("#amz-dash-body");
+    if (!box) return;
+    box.innerHTML = '<div class="empty"><div class="muted">جارٍ التحميل…</div></div>';
+    var want = ST.mk, d;
+    try { d = await api("amzDashboard", { marketplace: ST.mk, from: ST.from, to: ST.to, metric: ST.metric }); }
+    catch (e) { box.innerHTML = '<div class="card"><p class="small" style="color:var(--danger)">' + esc(e.message || "تعذر التحميل") + "</p></div>"; return; }
+    if (ST.mk !== want) return;
+    if (!d.rows.length) {
+      box.innerHTML = '<div class="card">' + emptyState("chart", "مفيش بيانات للفترة دي", "ارفع Business Report للشهر ده الأول من تاب رفع التقارير.") + "</div>";
+      return;
+    }
+    var fmtM = function (v) { return money(v, d.currency, ST.mk); };
+    var maxSales = Math.max.apply(null, d.rows.map(function (r) { return r.sales; }).concat([1]));
+    var metricLabel = { sales: "المبيعات", units: "الوحدات", sessions: "الزيارات", conv: "نسبة التحويل", sps: "مبيع لكل زيارة" }[d.metric];
+    var metricVal = function (r) {
+      return d.metric === "sales" ? fmtM(r.sales) : d.metric === "units" ? int(r.units) : d.metric === "sessions" ? int(r.sessions) : d.metric === "conv" ? r.conv + "%" : fmtM(r.sps);
+    };
+    box.innerHTML = '<div class="kpis">'
+      + kpi("المبيعات", fmtM(d.totals.sales), monthLabel(d.from) + " → " + monthLabel(d.to))
+      + kpi("الوحدات", int(d.totals.units), int(d.totals.items) + " طلب")
+      + kpi("الزيارات", int(d.totals.sessions), int(d.totals.page_views) + " مشاهدة")
+      + kpi("نسبة التحويل", d.totals.conv + "%", "مبيع لكل زيارة " + fmtM(d.totals.sps))
+      + "</div>"
+      + '<div class="amz-grid2"><div class="card"><h3>أعلى ٣ — ' + esc(metricLabel) + "</h3>"
+      + (d.top.map(function (r, i) {
+        return '<div class="amz-rank"><span class="amz-num">' + (i + 1) + '</span><div class="amz-rank-main"><div class="amz-rank-title">' + esc(r.title || r.asin) + '</div><div class="tiny muted ltr">' + esc(r.asin) + '</div></div><strong class="num">' + metricVal(r) + "</strong></div>";
+      }).join("") || '<p class="small muted">مفيش</p>')
+      + '</div><div class="card"><h3>أقل ٣ — ' + esc(metricLabel) + "</h3>"
+      + (d.bottom.map(function (r, i) {
+        return '<div class="amz-rank"><span class="amz-num bad">' + (i + 1) + '</span><div class="amz-rank-main"><div class="amz-rank-title">' + esc(r.title || r.asin) + '</div><div class="tiny muted ltr">' + esc(r.asin) + '</div></div><strong class="num">' + metricVal(r) + "</strong></div>";
+      }).join("") || '<p class="small muted">مفيش</p>')
+      + "</div></div>"
+      + '<div class="card"><h3>كل الأصناف (' + d.rows.length + ")</h3>"
+      + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الصنف</th><th class="num">وحدات</th><th class="num">مبيعات</th><th class="num">زيارات</th><th class="num">تحويل</th><th class="num hide-sm">مبيع/زيارة</th><th class="num hide-sm">باي بوكس</th><th class="hide-sm">الشهور</th></tr></thead><tbody>'
+      + d.rows.map(function (r) {
+        return "<tr><td><div class=\"amz-rank-title\">" + esc(r.title || r.asin) + '</div><div class="tiny muted ltr">' + esc(r.asin) + (r.multi ? ' <span class="badge warn tiny">أكتر من SKU</span>' : "") + "</div>"
+          + '<div class="amz-bar"><span style="width:' + Math.max(2, Math.round(r.sales / maxSales * 100)) + '%"></span></div></td>'
+          + '<td class="num">' + int(r.units) + '</td><td class="num">' + fmtM(r.sales) + '</td><td class="num">' + int(r.sessions) + "</td>"
+          + '<td class="num">' + r.conv + '%</td><td class="num hide-sm">' + fmtM(r.sps) + '</td><td class="num hide-sm">' + (r.buybox ? r.buybox + "%" : "—") + "</td>"
+          + '<td class="tiny ltr hide-sm">' + r.months.length + "</td></tr>";
+      }).join("") + "</tbody></table></div>"
+      + '<p class="tiny muted" style="margin-top:8px">الزيارات بتتحسب مرة واحدة لكل ASIN في الشهر (أمازون بتكررها على صفوف الـ SKU)، والوحدات والمبيعات مجموع. أقل ٣ بيتحسب من الأصناف اللي ليها زيارات أو مبيعات.</p></div>';
+  }
+
+  /* ---------- التشيك ليست ---------- */
+  async function drawCheck() {
+    var box = $("#amz-body");
+    var st = ST.status || {};
+    var cov = (st.coverage || {})[ST.mk] || { missing: [] };
+    box.innerHTML = '<div class="card"><div class="amz-filters">'
+      + '<button class="btn btn-primary btn-sm" id="amz-chk-refresh">' + icon("refresh") + " حدّث المشاكل من البيانات</button>"
+      + '<button class="btn btn-sm" id="amz-chk-add">' + icon("plus") + " مشكلة بإيدي</button></div>"
+      + '<p class="small muted" style="margin-top:8px">المشاكل بتتحدد أوتوماتيك من التقريرين بقواعد ثابتة، وكل واحدة ليها تعديل مقترح. انت بس بتحرّك الحالة: لم يبدأ / جاري / تم. «حدّث» بيضيف الجديد ومابيمسحش حالاتك.</p>'
+      + ((cov.missing || []).length ? '<p class="small" style="color:var(--warn);margin-top:6px">فيه ' + cov.missing.length + " شهر ناقص في البيانات — هتلاقيهم في آخر القايمة.</p>" : "")
+      + '</div><div id="amz-chk-body"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>';
+    $("#amz-chk-refresh").onclick = async function () {
+      var b = $("#amz-chk-refresh");
+      b.disabled = true; b.innerHTML = "جارٍ التحديث…";
+      try {
+        var r = await api("amzChecklistRefresh", { marketplace: ST.mk });
+        toast(r.added + " مشكلة جديدة • " + r.total + " مشكلة في البيانات", "ok");
+        await reload();
+      } catch (e) { toast(e.message || "تعذر التحديث", "err"); b.disabled = false; b.innerHTML = "حدّث"; }
+    };
+    $("#amz-chk-add").onclick = addIssue;
+    await loadCheck();
+  }
+
+  async function loadCheck() {
+    var box = $("#amz-chk-body");
+    if (!box) return;
+    var want = ST.mk, d;
+    try { d = await api("amzChecklist", { marketplace: ST.mk }); }
+    catch (e) { box.innerHTML = '<div class="card"><p class="small" style="color:var(--danger)">' + esc(e.message || "تعذر التحميل") + "</p></div>"; return; }
+    if (ST.mk !== want) return;
+    if (!d.rows.length) {
+      box.innerHTML = '<div class="card">' + emptyState("check", "التشيك ليست فاضية", "ارفع التقارير الأول وبعدين اضغط «حدّث المشاكل من البيانات»، أو ضيف مشكلة بإيدك.") + "</div>";
+      return;
+    }
+    var color = { "لم يبدأ": "bad", "جاري": "warn", "تم": "ok" };
+    box.innerHTML = '<div class="card"><div class="amz-mini" style="margin-bottom:10px">'
+      + '<span class="badge bad">لم يبدأ ' + int(d.counts["لم يبدأ"] || 0) + "</span>"
+      + '<span class="badge warn">جاري ' + int(d.counts["جاري"] || 0) + "</span>"
+      + '<span class="badge ok">تم ' + int(d.counts["تم"] || 0) + "</span></div>"
+      + '<div class="amz-tablewrap"><table class="amz-table amz-check"><thead><tr><th>ASIN</th><th>المشكلة</th><th>التعديل</th><th>الحالة</th><th></th></tr></thead><tbody>'
+      + d.rows.map(function (r) {
+        var idCell = r.scope === "month"
+          ? '<span class="badge warn tiny">شهر ناقص</span><div class="tiny muted">على الماركتبليس كله</div>'
+          : '<div class="ltr tiny">' + esc(r.asin) + '</div><div class="tiny muted">' + esc((r.title || "").slice(0, 46)) + "</div>";
+        return '<tr data-id="' + esc(r.id) + '"><td>' + idCell + (r.source === "manual" ? ' <span class="badge mute tiny">بالإيد</span>' : "") + "</td>"
+          + '<td class="small">' + esc(r.problem) + '</td><td class="small">' + esc(r.fix) + "</td>"
+          + '<td><select class="select amz-status" data-id="' + esc(r.id) + '">' + (d.statuses || []).map(function (s) { return "<option" + (s === r.status ? " selected" : "") + ">" + s + "</option>"; }).join("") + "</select>"
+          + "</td>"
+          + '<td><button class="icon-btn amz-del" data-id="' + esc(r.id) + '" title="حذف">' + icon("trash") + "</button></td></tr>";
+      }).join("") + "</tbody></table></div></div>";
+    $$(".amz-status").forEach(function (sel) {
+      sel.onchange = async function () {
+        try { await api("amzChecklistSave", { id: sel.dataset.id, status: sel.value }); toast("اتحفظت الحالة", "ok"); await reload(); }
+        catch (e) { toast(e.message || "تعذر الحفظ", "err"); }
+      };
+    });
+    $$(".amz-del").forEach(function (b) {
+      b.onclick = async function () {
+        var okDel = await confirmDlg({ title: "حذف الصف", message: "هيتشال من التشيك ليست. متأكد؟", okText: "حذف", danger: true });
+        if (!okDel) return;
+        try { await api("amzChecklistDelete", { id: b.dataset.id }); await reload(); }
+        catch (e) { toast(e.message || "تعذر الحذف", "err"); }
+      };
+    });
+  }
+
+  function addIssue() {
+    openSheet('<div class="sheet-head"><h3>مشكلة بإيدي</h3><button class="icon-btn" data-close>' + icon("x") + "</button></div>"
+      + '<div class="grid">'
+      + '<label class="field">ASIN<input class="input ltr" id="amz-add-asin" dir="ltr" placeholder="B0XXXXXXXX"></label>'
+      + '<label class="field">المشكلة<input class="input" id="amz-add-problem" placeholder="مثال: الصورة الرئيسية مش واضحة"></label>'
+      + '<label class="field">التعديل<input class="input" id="amz-add-fix" placeholder="مثال: غيّر أول صورة بخلفية بيضا"></label>'
+      + '<label class="field">الحالة<select class="select" id="amz-add-status"><option>لم يبدأ</option><option>جاري</option><option>تم</option></select></label>'
+      + '<button class="btn btn-primary" id="amz-add-save">حفظ</button><p class="small" id="amz-add-out" role="status"></p></div>');
+    $("#amz-add-save").onclick = async function () {
+      var payload = {
+        marketplace: ST.mk,
+        asin: $("#amz-add-asin").value.trim().toUpperCase(),
+        problem: $("#amz-add-problem").value.trim(),
+        fix: $("#amz-add-fix").value.trim(),
+        status: $("#amz-add-status").value
+      };
+      if (!payload.asin) { $("#amz-add-out").textContent = "اكتب الـ ASIN"; return; }
+      if (!payload.problem) { $("#amz-add-out").textContent = "اكتب المشكلة"; return; }
+      try { await api("amzChecklistAdd", payload); closeOverlay(); toast("اتضافت", "ok"); await reload(); }
+      catch (e) { $("#amz-add-out").textContent = e.message || "تعذر الحفظ"; }
+    };
+  }
+
+  /* ---------- الوضع التجريبي ---------- */
+  var DEMO_ASINS = [
+    ["B0B1966HSH", "Matcha latte with coconut milk — اورجانك ماتشا", "BA-10WV-FLOK"],
+    ["B0GYZLTF3K", "Memra Coconut-Based Milk Powder 230g", "Coconut Powder Milk-Raflo-230"],
+    ["B0FJM7K6TT", "Golden Milk بالكركم والباشن فروت", "Passion Fruit Milk Matcha"],
+    ["B0DHQWM5WG", "Raflo's Matcha Latte Powder 110g", "BC-91SO-26UL"],
+    ["B0DXQFYQZK", "Memra Coconut-Based Milk Powder 250g", "Coconut Powder Milk-Raflo-250"],
+    ["B0FPGPKDQ1", "Memra Golden Milk Powder — Passion Fruit", "golden milk new"],
+    ["B0GYZ33V5P", "Memra Matcha coconut latte with MCT oil", "matcha coconut mct oil"],
+    ["B0H6QQN963", "Diet Cappuccino — كابتشينو كارك بالزعفران", "kark US"]
+  ];
+  function demoMonths() {
+    var d = new Date(), out = [];
+    for (var i = 3; i >= 1; i--) { var x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push(x.getFullYear() + "-" + pad(x.getMonth() + 1)); }
+    return out;
+  }
+  function demoRows(mk) {
+    var months = demoMonths(), seed = [33995, 4882, 5552, 5969, 4768, 2224, 3663, 2918],
+      units = [1771, 860, 474, 315, 364, 215, 189, 170], price = [172, 204, 135, 311, 233, 141, 538, 152], rows = [];
+    months.forEach(function (per, mi) {
+      DEMO_ASINS.forEach(function (a, i) {
+        var f = [1, 0.86, 0.72][mi] || 1;
+        var sess = Math.round(seed[i] * f), u = Math.round(units[i] * f), sales = Math.round(u * price[i]);
+        rows.push({
+          marketplace: mk, period: per, asin: a[0], skus: a[2], parent_asin: a[0], title: a[1],
+          sessions: sess, session_pct: 0, page_views: Math.round(sess * 1.37), page_views_pct: 0,
+          buybox_pct: i === 5 ? 90.11 : 98.5, units_ordered: u, unit_session_pct: Math.round(u / sess * 10000) / 100,
+          ordered_sales: sales, total_order_items: Math.round(u * 0.95), currency: mk === "US" ? "USD" : "EGP"
+        });
+      });
+    });
+    return rows;
+  }
+  function demoHandle(action, p) {
+    var db = Mock.load();
+    if (!db.amzDemo) {
+      db.amzDemo = { listings: [], traffic: [], reports: [], chk: [] };
+      ["EG", "US"].forEach(function (mk) {
+        DEMO_ASINS.forEach(function (a, i) {
+          db.amzDemo.listings.push({ marketplace: mk, asin: a[0], sku: a[2], title: a[1], price: [200, 225, 150, 360, 285, 150, 250, 150][i], quantity: i === 6 ? 0 : 40, status: i === 3 ? "Inactive" : "Active", item_condition: "11", open_date: "2025-07-23 13:04:04 EEST", fulfillment_channel: "AMAZON_EU", listing_id: "0821HP" + i, product_id: a[0], image_url: "", snapshot_at: "", snapshot_hash: "", updated_at: "" });
+        });
+        db.amzDemo.traffic = db.amzDemo.traffic.concat(demoRows(mk));
+        db.amzDemo.reports.push({ kind: "traffic", marketplace: mk, period: demoMonths()[2], range_from: "", range_to: "", filename: "BusinessReport-demo.csv", rows: 8, added: 8, updated: 0, removed: 0, source: "file", loaded_at: new Date().toISOString() });
+      });
+      Mock.save();
+    }
+    var ok = function (o) { return Object.assign({ ok: true }, o); };
+    var mk = (p.marketplace || "EG").toUpperCase();
+    if (action === "amzSetup") return ok({ created: [] });
+    if (action === "amzUpload") { throw new Error("الرفع بيشتغل مع السيرفر بس. النسخة التجريبية فيها بيانات جاهزة للعرض."); }
+    if (action === "amzStatus") {
+      var cov = {}, counts = {};
+      ["EG", "US"].forEach(function (k) {
+        var ms = {};
+        db.amzDemo.traffic.forEach(function (r) { if (r.marketplace === k) ms[r.period] = 1; });
+        var list = Object.keys(ms).sort();
+        cov[k] = { months: list, missing: [], window: "", rows: db.amzDemo.traffic.filter(function (r) { return r.marketplace === k; }).length, listings_rows: db.amzDemo.listings.filter(function (r) { return r.marketplace === k; }).length, listings_snapshot: "" };
+        counts[k] = {
+          listings: cov[k].listings_rows,
+          active: db.amzDemo.listings.filter(function (r) { return r.marketplace === k && r.status === "Active"; }).length,
+          traffic_rows: cov[k].rows, months: list.length,
+          checklist: db.amzDemo.chk.filter(function (r) { return r.marketplace === k; }).length,
+          open: db.amzDemo.chk.filter(function (r) { return r.marketplace === k && r.status !== "تم"; }).length
+        };
+      });
+      var d = new Date(), prev = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+      return ok({
+        marketplaces: AMZ_UI, coverage: cov, counts: counts,
+        reports: db.amzDemo.reports,
+        this_month: d.getFullYear() + "-" + pad(d.getMonth() + 1),
+        prev_month: prev.getFullYear() + "-" + pad(prev.getMonth() + 1)
+      });
+    }
+    if (action === "amzDashboard") {
+      var from = p.from || "", to = p.to || "", metric = p.metric || "sales";
+      var rowsIn = db.amzDemo.traffic.filter(function (r) { return r.marketplace === mk && (!from || r.period >= from) && (!to || r.period <= to); });
+      var per = {};
+      rowsIn.forEach(function (r) {
+        var t = per[r.asin] || (per[r.asin] = { asin: r.asin, title: r.title, sessions: 0, page_views: 0, units: 0, sales: 0, items: 0, buybox: 0, months: [], skus: r.skus, multi: false });
+        t.sessions += r.sessions; t.page_views += r.page_views; t.units += r.units_ordered; t.sales += r.ordered_sales; t.items += r.total_order_items;
+        t.buybox = Math.max(t.buybox, r.buybox_pct); t.months.push(r.period);
+      });
+      var out = Object.keys(per).map(function (k) {
+        var t = per[k];
+        t.conv = t.sessions ? Math.round(t.units / t.sessions * 10000) / 100 : 0;
+        t.sps = t.sessions ? Math.round(t.sales / t.sessions * 100) / 100 : 0;
+        return t;
+      });
+      var totals = out.reduce(function (a, r) { return { units: a.units + r.units, sales: a.sales + r.sales, sessions: a.sessions + r.sessions, page_views: a.page_views + r.page_views, items: a.items + r.items }; }, { units: 0, sales: 0, sessions: 0, page_views: 0, items: 0 });
+      totals.conv = totals.sessions ? Math.round(totals.units / totals.sessions * 10000) / 100 : 0;
+      totals.sps = totals.sessions ? Math.round(totals.sales / totals.sessions * 100) / 100 : 0;
+      var key = ["sales", "units", "sessions", "conv", "sps"].indexOf(metric) > -1 ? metric : "sales";
+      var elig = out.filter(function (r) { return r.sessions > 0 || r.units > 0; }).sort(function (a, b) { return b[key] - a[key]; });
+      var periods = {};
+      db.amzDemo.traffic.forEach(function (r) { if (r.marketplace === mk) periods[r.period] = 1; });
+      return ok({ marketplace: mk, currency: mk === "US" ? "USD" : "EGP", metric: key, from: from, to: to, periods: Object.keys(periods).sort(), totals: totals, rows: out.sort(function (a, b) { return b.sales - a.sales; }), top: elig.slice(0, 3), bottom: elig.slice(-3).reverse(), eligible: elig.length });
+    }
+    if (action === "amzChecklist") {
+      var rows = db.amzDemo.chk.filter(function (r) { return r.marketplace === mk; });
+      var counts2 = { "لم يبدأ": 0, "جاري": 0, "تم": 0 };
+      rows.forEach(function (r) { counts2[r.status] = (counts2[r.status] || 0) + 1; });
+      return ok({ marketplace: mk, rows: rows, counts: counts2, statuses: ["لم يبدأ", "جاري", "تم"] });
+    }
+    if (action === "amzChecklistRefresh") {
+      var L = db.amzDemo.listings.filter(function (r) { return r.marketplace === mk; }), added = [];
+      L.forEach(function (r, i) {
+        var checks = [
+          ["inactive", r.status !== "Active", "الليستنج حالته «" + r.status + "» في آخر تقرير.", "أكمل بيانات الليستنج وفعّله من Manage Inventory."],
+          ["noqty", r.quantity === 0, "الكمية صفر والليستنج بيتشحن من عندك.", "حدّث الكمية في Manage Inventory."]
+        ];
+        checks.forEach(function (c) {
+          if (!c[1]) return;
+          var k = r.asin + "|" + c[0];
+          if (db.amzDemo.chk.some(function (x) { return x.marketplace === mk && x.asin + "|" + x.issue_key === k; })) return;
+          added.push({ id: "chk_" + mk + c[0] + i, marketplace: mk, asin: r.asin, sku: r.sku, title: r.title, issue_key: c[0], problem: c[2], fix: c[3], status: "لم يبدأ", source: "auto", edited: "", scope: "asin", detected_at: new Date().toISOString() });
+        });
+      });
+      db.amzDemo.chk = db.amzDemo.chk.concat(added);
+      Mock.save();
+      return ok({ added: added.length, updated: 0, total: added.length });
+    }
+    if (action === "amzChecklistSave") {
+      var row = db.amzDemo.chk.filter(function (r) { return r.id === p.id; })[0];
+      if (!row) throw new Error("الصف مش موجود");
+      if (p.status) row.status = p.status;
+      Mock.save();
+      return ok({ row: row });
+    }
+    if (action === "amzChecklistAdd") {
+      var nr = { id: "chk_" + Date.now().toString(36), marketplace: mk, asin: p.asin, sku: "", title: "", issue_key: "manual", problem: p.problem, fix: p.fix || "", status: p.status || "لم يبدأ", source: "manual", edited: "1", scope: "asin", detected_at: new Date().toISOString() };
+      db.amzDemo.chk.push(nr);
+      Mock.save();
+      return ok({ id: nr.id });
+    }
+    if (action === "amzChecklistDelete") {
+      db.amzDemo.chk = db.amzDemo.chk.filter(function (r) { return r.id !== p.id; });
+      Mock.save();
+      return ok({});
+    }
+    return ok({});
+  }
+
+  var orig = Mock.handle.bind(Mock);
+  Mock.handle = function (action, p) {
+    if (String(action).indexOf("amz") === 0) return demoHandle(action, p || {});
+    return orig(action, p);
+  };
+
+  window.AMAZON_VIEW = view;
+  window.AMAZON_RELOAD = reload;
+})();
+</script>
