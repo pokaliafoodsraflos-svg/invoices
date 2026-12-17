@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -489,6 +488,41 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .ppr-size output{grid-column:1/-1;justify-self:start}
 .ppr-allocation{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:12px}
 @media(min-width:1060px){.ppr-size{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto 105px}.ppr-size output{grid-column:auto;align-self:center}}
+
+/* جدول الترقيم في نافذة تصدير ETA: 5 أعمدة بتتزنق على الموبايل فبتتصغّر بدل ما تخرج برّه الشاشة */
+@media (max-width:820px){
+  .table-wrap.eta-tbl{overflow-x:auto}
+  .table-wrap.eta-tbl table{min-width:0;width:100%;font-size:11.5px}
+  .table-wrap.eta-tbl th,.table-wrap.eta-tbl td{padding:6px 4px;white-space:normal;word-break:break-word}
+  .sheet-foot .btn{white-space:normal;height:auto;min-height:var(--tap);line-height:1.25;padding-block:10px}
+}
+/* ---------- كشف الحساب على الموبايل ---------- */
+@media (max-width:820px){
+  .st-kpis{grid-template-columns:1fr !important}
+  .table-wrap.st-wrap{overflow:visible;border:0;border-radius:0}
+  .table-wrap .st-table{min-width:0;width:100%}
+  .list-item .li-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.4}
+  .list-item .li-sub{overflow-wrap:anywhere}
+  .st-table thead{display:none}
+  .st-table, .st-table tbody, .st-table tr, .st-table td{display:block;width:100%}
+  .st-table tr{border:1px solid var(--line);border-radius:12px;margin:0 0 10px;padding:9px 12px;background:var(--card)}
+  .st-table td{border:0;padding:2px 0;display:flex;justify-content:flex-start;align-items:baseline;gap:6px;text-align:right;direction:rtl;flex-wrap:wrap;font-size:13px}
+  .st-table td::before{content:attr(data-label) ":";color:var(--muted);font-size:12px;flex:0 0 auto}
+  .st-table td.num{font-weight:600;direction:rtl;text-align:right}
+  .st-table tr td:first-child{font-weight:700;font-size:14px;border-bottom:1px dashed var(--line);padding-bottom:5px;margin-bottom:4px}
+  .st-table tr td:first-child::before{display:none}
+  .st-table td.st-hide-empty:empty{display:none}
+  .st-table tfoot{display:none}
+  .st-totals-m{display:block}
+  .st-filter-row{display:grid;grid-template-columns:1fr;gap:10px}
+  .st-period{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-wrap:wrap}
+}
+.st-totals-m{display:none}
+.st-totals-m .row{justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)}
+.st-totals-m .row:last-child{border-bottom:0;font-weight:700}
+.st-period{flex-wrap:nowrap}
+.st-detail{width:100%}
+.st-detail button{flex:1}
 </style>
 </head>
 <body>
@@ -1685,6 +1719,20 @@ const Mock = {
         });
         rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
         let bal = opening; rows.forEach(r => { bal = round2(bal + num(r.debit) - num(r.credit)); r.balance = bal; });
+        if (p.detail === "items") {
+          const lines = [];
+          all.filter(i => i.date >= from && i.date <= to).forEach(i => {
+            const cn = i.doc_type === "credit_note";
+            let sum = 0;
+            (i.lines || []).forEach(l => {
+              const t = num(l.total); sum += t;
+              lines.push({ date: i.date, ref: i.invoice_no, id: i.id, code: l.code || "", description: l.description || "", qty: num(l.qty), unit: l.unit_code || "", debit: cn ? 0 : round2(t), credit: cn ? round2(t) : 0 });
+            });
+            const diff = round2(num(i.total) - sum);
+            if (Math.abs(diff) >= 0.01) lines.push({ date: i.date, ref: i.invoice_no, id: i.id, code: "", description: "خصم على مستوى الفاتورة", qty: 0, debit: cn ? round2(diff) : 0, credit: cn ? 0 : round2(diff) });
+          });
+          return ok({ customer: c, opening: round2(opening), closing: round2(bal), rows, lines });
+        }
         return ok({ customer: c, opening: round2(opening), closing: round2(bal), rows });
       }
       case "vatReport": {
@@ -1732,23 +1780,63 @@ const Mock = {
         return ok({ rows, totals: rows.reduce((a, r) => ({ b0: a.b0 + r.b0, b30: a.b30 + r.b30, b60: a.b60 + r.b60, b90: a.b90 + r.b90, total: a.total + r.total }), { b0: 0, b30: 0, b60: 0, b90: 0, total: 0 }) });
       }
       case "etaRows": {
-        const ids = p.ids || [];
-        const rows = [];
+        const ids = (p.ids || []).map(String);
+        const picked = ids.map(id => this.inv(id)).filter(Boolean);
+        const voided = picked.filter(i => String(i.status) === "void");
+        if (voided.length) err("مش هينفع تصدّر فواتير ملغاة: " + voided.map(i => i.invoice_no).join("، ") + " — شيلها من التحديد الأول.");
+        const missing = picked.filter(i => !String(i.tax_invoice_no || "").trim()).map(i => i.invoice_no);
+        if (missing.length) err("الفواتير دي لسه من غير رقم ضريبي: " + missing.join("، ") + " — رقّمها الأول وبعدين اصدّر.");
+        const noUuid = picked.filter(i => (i.doc_type === "credit_note" || i.doc_type === "debit_note") && !String(((this.inv(i.ref_invoice_id) || {}).tax_uuid) || "").trim());
+        if (noUuid.length) err("الإشعارات دي مش لاقية UUID الفاتورة الأصلية: " + noUuid.map(i => i.invoice_no).join("،"));
+        const rows = [], distributed = [], badTax = [];
+        picked.forEach(i => {
+          const c = this.cust(i.customer_id) || {};
+          const ls = (i.lines || []);
+          const disc = round2(num(i.inv_discount_amount));
+          let target = -1, bestNet = -1;
+          ls.forEach((l, k) => { const g = num(l.qty) * num(l.price) - num(l.discount); if (g > bestNet) { bestNet = g; target = k; } });
+          if (disc > 0 && ls.length) distributed.push({ invoice_no: i.invoice_no, discount: disc, line_no: target + 1, line_desc: String(ls[target].description || ls[target].code || ""), line_net: round2(bestNet), exceeds_line: disc > round2(bestNet) });
+          const src = this.inv(i.ref_invoice_id) || {};
+          const refUuid = (i.doc_type === "credit_note" || i.doc_type === "debit_note") ? String(src.tax_uuid || "").trim() : "";
+          ls.forEach((l, k) => {
+            const rawType = String(l.tax_type == null ? "" : l.tax_type).trim();
+            const sub = ({ T1: "V009", V009: "V009", V003: "V003", T0: "V003", V004: "V004" })[rawType.toUpperCase()] || "";
+            if (!sub) badTax.push(i.invoice_no + " — " + (l.description || l.code || ""));
+            const rate = sub === "V009" ? (num(l.tax_rate) || num(db.settings.default_vat) || 14) : 0;
+            rows.push({
+              invoice_id: i.id, invoice_no: String(i.tax_invoice_no || "").trim(), internal_no: i.invoice_no, po_no: i.po_no || "",
+              doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
+              receiver_type: c.customer_type === "company" ? "شركة" : "فرد", receiver_tax: c.tax_no || "", receiver_name: c.name,
+              code: l.code, description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
+              currency: "EGP", rate: 1, tax_type: rawType || "T1", tax_sub: sub, tax_rate: rate,
+              discount: round2(l.discount || 0), inv_discount: (k === target && disc > 0) ? disc : 0,
+              governorate: c.governorate || "", date: i.date, address: c.address || "", ref_uuid: refUuid,
+              doc_code: i.doc_type === "credit_note" ? "C" : (i.doc_type === "debit_note" ? "D" : "I"),
+              receiver_code: c.customer_type === "company" ? "B" : "P"
+            });
+          });
+        });
+        if (badTax.length) err("فيه بنود نوع الضريبة بتاعها مش متحدد: " + badTax.slice(0, 6).join(" • "));
+        let log = [];
+        try { log = JSON.parse(db.settings.eta_export_log || "[]"); } catch (e) { log = []; }
+        const dupes = [];
+        picked.forEach(i => { const e = log.filter(x => String(x.id) === String(i.id))[0]; if (e) dupes.push({ id: i.id, invoice_no: i.tax_invoice_no || i.invoice_no, at: e.at || "" }); });
+        return ok({ rows, dupes, distributed });
+      }
+      case "etaMarkExported": {
+        const ids = (p.ids || []).map(String);
+        let log = [];
+        try { log = JSON.parse(db.settings.eta_export_log || "[]"); } catch (e) { log = []; }
+        const now = new Date().toISOString();
         ids.forEach(id => {
           const i = this.inv(id); if (!i) return;
-          const c = this.cust(i.customer_id);
-          (i.lines || []).forEach(l => rows.push({
-            invoice_no: String(i.tax_invoice_no || "").trim() || i.invoice_no, internal_no: i.invoice_no, po_no: i.po_no || "",
-            doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
-            receiver_type: c.customer_type === "company" ? "شركة" : "فرد", receiver_tax: c.tax_no || "", receiver_name: c.name,
-            code: l.code, description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
-            currency: "EGP", rate: 1, tax_type: "T1", tax_rate: num(l.tax_rate) || 14, withholding: "", governorate: c.governorate || "",
-            date: i.date, discount: round2(l.discount || 0), address: c.address || "",
-            doc_code: i.doc_type === "credit_note" ? "C" : (i.doc_type === "debit_note" ? "D" : "I"),
-            receiver_code: c.customer_type === "company" ? "B" : "P"
-          }));
+          const e = log.filter(x => String(x.id) === id)[0];
+          if (e) { e.at = now; e.no = i.tax_invoice_no || i.invoice_no; }
+          else log.push({ id: id, no: i.tax_invoice_no || i.invoice_no, at: now });
         });
-        return ok({ rows });
+        db.settings.eta_export_log = JSON.stringify(log.slice(-800));
+        this.save();
+        return ok({ count: ids.length });
       }
       case "assignTaxNumbers": {
         const ids = (p.ids || []).map(String);
@@ -1759,7 +1847,6 @@ const Mock = {
         const picked = ids.map(id => db.invoices.find(i => String(i.id) === id)).filter(Boolean)
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : num(a.serial) - num(b.serial)));
         picked.forEach(i => {
-          if (i.doc_type === "credit_note") { skipped.push({ id: i.id, invoice_no: i.invoice_no, reason: "credit_note" }); return; }
           const cur = String(i.tax_invoice_no || "").trim();
           if (cur) { assigned.push({ id: i.id, invoice_no: i.invoice_no, tax_no: cur, existing: true }); return; }
           counter += 1;
@@ -2321,6 +2408,7 @@ async function render() {
   document.body.classList.toggle("has-savebar", !!document.querySelector(".save-bar"));
   window.scrollTo(0, 0);
 }
+try{history.scrollRestoration="manual"}catch(e){}
 window.addEventListener("hashchange", render);
 
 /* ---------- المزامنة ---------- */
@@ -2643,7 +2731,7 @@ const Local = {
       recent: state.invoices.filter(i => i.status !== "void").slice(0, 6).map(i => ({ id: i.id, invoice_no: i.invoice_no, date: i.date, customer: customerById(i.customer_id).name, total: i.total, status: i.status, doc_type: i.doc_type }))
     };
   },
-  statement(cid, from, to) {
+  statement(cid, from, to, detail) {
     const c = customerById(cid); if (!c.id) throw new Error("اختر العميل");
     const all = state.invoices.filter(i => i.customer_id === cid && i.status !== "void");
     let opening = num(c.opening_balance);
@@ -2655,7 +2743,22 @@ const Local = {
     });
     rows.sort((a, b) => (a.date < b.date ? -1 : 1));
     let bal = opening; rows.forEach(r => { bal = round2(bal + num(r.debit) - num(r.credit)); r.balance = bal; });
-    return { customer: c, opening: round2(opening), closing: round2(bal), rows };
+    const out = { customer: c, opening: round2(opening), closing: round2(bal), rows };
+    if (detail === "items") {
+      const lines = [];
+      all.filter(i => i.date >= from && i.date <= to).forEach(i => {
+        const cn = i.doc_type === "credit_note";
+        let sum = 0;
+        (i.lines || []).forEach(l => {
+          const t = num(l.total); sum += t;
+          lines.push({ date: i.date, ref: i.invoice_no, id: i.id, code: l.code || "", description: l.description || "", qty: num(l.qty), unit: l.unit_code || "", debit: cn ? 0 : round2(t), credit: cn ? round2(t) : 0 });
+        });
+        const diff = round2(num(i.total) - sum);
+        if (Math.abs(diff) >= 0.01) lines.push({ date: i.date, ref: i.invoice_no, id: i.id, code: "", description: "خصم على مستوى الفاتورة", qty: 0, debit: cn ? round2(diff) : 0, credit: cn ? 0 : round2(diff) });
+      });
+      out.lines = lines;
+    }
+    return out;
   },
   vat(from, to) {
     const months = {};
@@ -2909,10 +3012,11 @@ VIEWS.invoices = async function (view) {
         <span class="badge ${need.length ? "warn" : "mute"}">${need.length} هتاخد رقم جديد</span>
         ${cns.length ? `<span class="badge mute">${cns.length} إشعار دائن</span>` : ""}
       </div>
+      <div id="eta-warn"></div>
       <div class="field"><label>آخر رقم فاتورة ضريبية مسجل عندك</label>
         <input class="input ltr num" id="eta-last" type="number" inputmode="numeric" value="${esc(last)}" placeholder="مثال: 1520">
         <span class="tiny muted">الترقيم متسلسل على الشركة كلها. الفواتير اللي عندها رقم بتفضل بيه زي ما هو.</span></div>
-      ${need.length ? `<div class="table-wrap" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
+      ${need.length ? `<div class="table-wrap eta-tbl" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
         ${need.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="ltr">${esc(i.invoice_no)}</td><td>${fmtDate(i.date)}</td><td>${esc(customerById(i.customer_id).name || "")}</td><td class="num">${last === "" ? "?" : num(last) + k + 1}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="small muted">كل الفواتير المحددة عندها رقم ضريبي بالفعل — التصدير هيستخدمه.</p>`}
       <p class="tiny muted" style="margin-top:10px">الملف اللي بيترفع للمنصة ورقة واحدة اسمها «فواتير» بنفس أعمدة قالب المنصة بالظبط. وفي ملف تاني لوحده «أرقام ETA» فيه رقم كل فاتورة والكود الإلكتروني واللينك — مش بيترفع.</p>
@@ -2930,6 +3034,25 @@ VIEWS.invoices = async function (view) {
       try { await exportMatch(); closeOverlay(); toast("تم تصدير ملف المطابقة", "ok"); }
       catch (e) { toast(e.message || "تعذر التصدير", "err"); b.disabled = false; b.textContent = lb; }
     };
+    let dupAck = false;
+    const etaWarn = html => { const w = $("#eta-warn"); if (w) w.innerHTML = html; };
+    (function etaPreflight() {
+      const withDisc = invs.filter(i => num(i.inv_discount_amount) > 0);
+      const notesNoUuid = cns.filter(i => {
+        const src = state.invoices.find(x => x.id === i.ref_invoice_id) || {};
+        return !String(src.tax_uuid || "").trim();
+      });
+      let html = "";
+      if (withDisc.length) html += `<div class="card" style="border-color:#e8c07d;background:var(--warn-soft);margin:0 0 10px">
+        <div style="font-weight:800;margin-bottom:4px">خصم على مستوى الفاتورة</div>
+        <div class="small">${withDisc.map(i => `<span class="ltr">${esc(i.invoice_no)}</span> (${money(i.inv_discount_amount)})`).join(" • ")}</div>
+        <div class="tiny muted" style="margin-top:6px">بينزل مرة واحدة في عمود «خصم البونص» (M) على أكبر بند في الفاتورة. العمود ده القالب بيوصفه إنه «خصم إضافى لا يؤثر على وعاء الضريبة» — يعني بنودك وضريبتها زي ما هي، والإجمالي بيقل بالخصم، فإجمالي الملف بيساوي إجمالي اللي أصدرته.</div></div>`;
+      if (notesNoUuid.length) html += `<div class="card" style="border-color:#e6a5a5;background:#fdecec;margin:0 0 10px">
+        <div style="font-weight:800;margin-bottom:4px">إشعارات من غير UUID للفاتورة الأصلية</div>
+        <div class="small">${notesNoUuid.map(i => `<b class="ltr">${esc(i.invoice_no)}</b>`).join(" • ")}</div>
+        <div class="tiny muted" style="margin-top:6px">التصدير هيرفضها. استورد أرقام ETA للفاتورة الأصلية الأول عشان الـUUID يتسجل، وبعدين اصدّر.</div></div>`;
+      etaWarn(html);
+    })();
     const runEtaExport = async portalOnly => {
       const raw = $("#eta-last").value.trim();
       if (need.length && raw === "") return toast("اكتب آخر رقم فاتورة ضريبية عندك (0 لو لسه مفيش)", "err");
@@ -2947,9 +3070,29 @@ VIEWS.invoices = async function (view) {
         }
         const r = await api("etaRows", { ids });
         if (!r.rows.length) { toast("لا توجد بنود للتصدير", "err"); btn.disabled = false; btn.textContent = label; return; }
+        if ((r.dupes || []).length && !dupAck) {
+          dupAck = true;
+          etaWarn(`<div class="card" style="border-color:#e8c07d;background:var(--warn-soft);margin:0 0 10px">
+            <div style="font-weight:800;margin-bottom:4px">الفواتير دي اتصدّرت قبل كده</div>
+            <div class="small">${r.dupes.map(d => `<b class="ltr">${esc(d.invoice_no)}</b>${d.at ? " (" + fmtDate(String(d.at).slice(0, 10)) + ")" : ""}`).join(" • ")}</div>
+            <div class="tiny muted" style="margin-top:6px">لو صدّرتها تاني، المنصة هتستقبل نسخة مكررة. اضغط «تصدير برضه» لو ده مقصود.</div></div>`);
+          btn.disabled = false;
+          btn.textContent = "تصدير برضه";
+          return;
+        }
         if (portalOnly) exportEtaPortal(r.rows); else exportEta(r.rows);
+        try { await api("etaMarkExported", { ids }); } catch (e) {}
         closeOverlay();
-        toast(got ? `تم ترقيم ${got} فاتورة وتصدير ملف ETA` : (portalOnly ? "تم تصدير ملف المنصة (ورقة واحدة)" : "تم تصدير ملف ETA"), "ok");
+        const dist = (r.distributed || []);
+        if (dist.length) {
+          openSheet(`<div class="sheet-head"><h3>تم التصدير</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+            <div class="card" style="margin-bottom:10px"><div style="font-weight:800;margin-bottom:6px">خصم الفاتورة نزل في عمود «خصم البونص» (M)</div>
+            ${dist.map(d => `<div class="row" style="justify-content:space-between;padding:4px 0;gap:8px"><span class="ltr">${esc(d.invoice_no)}</span><span class="num">${money(d.discount)}</span><span class="tiny muted">بند ${d.line_no}${d.line_desc ? " — " + esc(d.line_desc) : ""}</span></div>${d.exceeds_line ? `<div class="tiny" style="color:#b4453c">الخصم أكبر من قيمة البند اللي اتحط عليه (${money(d.line_net)}) — راجع الملف قبل الرفع.</div>` : ""}`).join("")}
+            <div class="tiny muted" style="margin-top:8px">العمود ده مش بيأثر على وعاء الضريبة، فبنودك وضريبتها زي ما هي والإجمالي بيقل بالخصم: إجمالي الفاتورة في الملف بيساوي إجمالي اللي أصدرته.</div></div>
+            <div class="row"><button class="btn btn-primary" data-close style="flex:1">تمام</button></div>`, { center: true });
+        } else {
+          toast(got ? `تم ترقيم ${got} فاتورة وتصدير ملف ETA` : (portalOnly ? "تم تصدير ملف المنصة (ورقة واحدة)" : "تم تصدير ملف ETA"), "ok");
+        }
         render();
       } catch (e) { toast(e.message || "تعذر التصدير", "err"); btn.disabled = false; btn.textContent = label; }
     };
@@ -2997,7 +3140,7 @@ const ETA_UNIT_LABEL = {
   BOX: "صندوق (BX)", BX: "صندوق (BX)", CTN: "كرتونة (CT)", CT: "كرتونة (CT)", CARTON: "كرتونة (CT)",
   PKT: "عبوة (PK)", PK: "عبوة (PK)", PACK: "عبوة (PK)",
   SK: "كيس/شوال (SK)", BAG: "كيس/شوال (SK)", SAC: "كيس/شوال (SK)",
-  DZN: "دستة (DZN)", DZ: "دستة (DZ)", SET: "طقم (SET)", PR: "زوج (PR)",
+  DZN: "دستة (DZN)", DZ: "دسته (DZ)", DZEN: "دسته (DZ)", SET: "طقم (SET)", PR: "زوج (PR)",
   BO: "زجاجة (BO)", BTL: "زجاجة (BO)", BOTTLE: "زجاجة (BO)",
   CA: "كان (CA)", CS: "علبة (CS)", JR: "جيركن (JR)", BBL: "برميل (BBL)", DRM: "Drum (DRM)",
   M: "متر (M)", MTR: "متر طولى (MTR)", CMT: "سنتيمتر (CMT)", MMT: "مليمتر (MMT)", KMT: "كيلومتر (KMT)",
@@ -3013,7 +3156,7 @@ const ETA_UNIT_AR = {
   "كيس": "كيس/شوال (SK)", "شوال": "كيس/شوال (SK)", "خيشة": "كيس/شوال (SK)",
   "كرتونة": "كرتونة (CT)", "كرتون": "كرتونة (CT)", "علبة": "علبة (CS)", "صندوق": "صندوق (BX)",
   "عبوة": "عبوة (PK)", "باكت": "عبوة (PK)", "باكو": "عبوة (PK)",
-  "زجاجة": "زجاجة (BO)", "برطمان": "جيركن (JR)", "دستة": "دستة (DZN)", "متر": "متر (M)"
+  "زجاجة": "زجاجة (BO)", "برطمان": "جيركن (JR)", "دستة": "دستة (DZN)", "دسته": "دسته (DZ)", "متر": "متر (M)"
 };
 function etaUnitLabel_(unit) {
   const raw = String(unit == null ? "" : unit).trim();
@@ -3036,7 +3179,15 @@ function etaSheetRows(rows) {
       : ((dc === "D" || dt.indexOf("مدين") >= 0) ? "إشعار مدين (D)" : "فاتورة (I)");
     const rc = String(r.receiver_code || "").trim().toUpperCase();
     const recvLabel = (rc === "B" || (!rc && String(r.receiver_type || "") === "شركة")) ? "شركة (B)" : "فرد (P)";
+    const sub = String(r.tax_sub || "").trim().toUpperCase();
+    const taxLabel = sub === "V003" ? "سلعة أو خدمة معفاة (V003)"
+      : (sub === "V004" ? "سلعة أو خدمة غير خاضعة للضريبة (V004)" : "ضريبة القيمة المضافة (V009)");
+    /* خصم الصنف: موجب = نسبة %، سالب = مبلغ ثابت. عندنا الخصم مبلغ، فبينزل بالسالب
+       (خصم 50 ج.م = -50، ومش 50% زي ما كان بيطلع). وخصم الفاتورة متوزّع على البنود وبيتجمّع هنا. */
+    const discLine = num(r.discount);
+    const discInv = num(r.inv_discount);
     const out = new Array(ETA_HEAD.length).fill("");
+    /* الرقم التسلسلي زي ما هو، ولو للعميل أمر شراء بيلزق جنبه (زي فواتير أوسكار) — وبيتكرر كمان في عمود AB */
     out[0] = etaInvoiceCell_(r);
     out[1] = docLabel;
     out[2] = recvLabel;
@@ -3047,15 +3198,18 @@ function etaSheetRows(rows) {
     out[8] = etaUnitLabel_(r.unit);
     out[9] = num(r.price);
     out[10] = num(r.qty);
-    out[11] = num(r.discount);
+    out[11] = discLine > 0 ? -Math.abs(round2(discLine)) : 0;
+    /* خصم الفاتورة: مرة واحدة على بند واحد، في «خصم البونص» — مش بيأثر على وعاء الضريبة */
+    out[12] = discInv > 0 ? -Math.abs(round2(discInv)) : 0;
     out[13] = "جنيه مصري (EGP)";
     out[14] = 1;
-    out[15] = "ضريبة القيمة المضافة (V009)";
+    out[15] = taxLabel;
     out[16] = num(r.tax_rate);
     out[22] = "مصر (EG)";
     out[23] = String(r.governorate || "");
     out[27] = String(r.po_no || "");
     out[31] = etaDateCell_(r.date);
+    out[33] = String(r.ref_uuid || "");
     return out;
   });
 }
@@ -3138,11 +3292,24 @@ function downloadEtaTemplate() {
 }
 
 /* ---------- محرر الفاتورة ---------- */
+/* نوع ضريبة الصنف في ETA → نوع البند داخلياً: الخاضع بيبقى T1 (وبيتحسب بنسبته)،
+   والمعفى وغير الخاضع بيتسجلوا بكودهم عشان الضريبة تطلع صفر في نفس الفاتورة. */
+function prodTaxType(p) {
+  const t = String((p && p.tax_type) || "").trim().toUpperCase();
+  if (t === "V003" || t === "V004") return t;
+  if (t === "V009") return "V009";
+  return num(p && p.vat_rate) > 0 ? "V009" : "V003";
+}
+function lineTaxType_(p) {
+  const t = prodTaxType(p);
+  return t === "V009" ? "T1" : t;
+}
 function newLine(p = {}) {
+  const tt = lineTaxType_(p);
   return {
     product_id: p.id || "", code: p.code || "", description: p.name || "", unit: p.unit || "", unit_code: p.unit_code || "EA",
-    qty: 1, price: p.price != null ? num(p.price) : 0, discount: 0, tax_type: "T1",
-    tax_rate: p.vat_rate != null ? num(p.vat_rate) : num(state.settings.default_vat || 14)
+    qty: 1, price: p.price != null ? num(p.price) : 0, discount: 0, tax_type: tt,
+    tax_rate: tt === "T1" ? (p.vat_rate != null ? num(p.vat_rate) : num(state.settings.default_vat || 14)) : 0
   };
 }
 
@@ -4055,69 +4222,151 @@ VIEWS.view = async function (view, id, autoPrint) {
 VIEWS.statement = async function (view, r) {
   const cid = r.q.customer || (activeCustomers()[0] || {}).id || "";
   const from = r.q.from || addDays(todayISO(), -90), to = r.q.to || todayISO();
+  const detail = ["invoices", "items", "months"].includes(r.q.d) ? r.q.d : "invoices";
+  const q = (patch) => {
+    const o = Object.assign({ customer: cid, from: from, to: to, d: detail }, patch);
+    return `#/statement?customer=${o.customer}&from=${o.from}&to=${o.to}&d=${o.d}`;
+  };
   view.innerHTML = `
     ${head("كشف حساب", `<button class="btn btn-sm" id="st-print">${icon("print")} طباعة</button>`)}
     <div class="card tight no-print">
-      <div class="grid cols-2">
+      <div class="grid cols-2 st-filter-row">
         <div class="field"><label>العميل</label><select class="select" id="st-cust">
           ${activeCustomers().map(c => `<option value="${esc(c.id)}" ${c.id === cid ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
         </select></div>
-        <div class="field"><label>الفترة</label><div class="row" style="flex-wrap:nowrap">
+        <div class="field"><label>الفترة</label><div class="row st-period">
           <input class="input" type="date" id="st-from" value="${from}">
           <input class="input" type="date" id="st-to" value="${to}">
         </div></div>
+      </div>
+      <div class="segmented st-detail no-print" id="st-detail">
+        <button data-d="invoices" class="${detail === "invoices" ? "active" : ""}">إجماليات فواتير</button>
+        <button data-d="items" class="${detail === "items" ? "active" : ""}">أصناف</button>
+        <button data-d="months" class="${detail === "months" ? "active" : ""}">إجمالي شهور</button>
       </div>
     </div>
     <div id="st-body"></div>`;
   async function load() {
     const c = customerById(cid);
     let d;
-    try { d = await api("statement", { customer_id: cid, from, to }); }
-    catch (e) { d = Local.statement(cid, from, to); }
+    try { d = await api("statement", { customer_id: cid, from, to, detail: detail }); }
+    catch (e) { d = Local.statement(cid, from, to, detail); }
     const rows = d.rows || [];
+    const lines = d.lines || [];
     const periodDebit = round2(rows.reduce((s2, x) => s2 + num(x.debit), 0));
     const periodCredit = round2(rows.reduce((s2, x) => s2 + num(x.credit), 0));
     const periodNet = round2(periodDebit - periodCredit);
+
+    /* ---- الصفوف حسب مستوى التفصيل ---- */
+    let headCols = [], bodyRows = [], footLabel = "الإجمالي";
+    let totDebit = periodDebit, totCredit = periodCredit;
+    if (detail === "items") {
+      const byInv = {};
+      lines.forEach(l => { (byInv[l.id] = byInv[l.id] || []).push(l); });
+      let bal = num(d.opening);
+      const flat = [];
+      rows.forEach(x => {
+        bal = round2(bal + num(x.debit) - num(x.credit));
+        const ls = x.id ? (byInv[x.id] || []) : [];
+        if (!ls.length) { flat.push({ date: x.date, ref: x.ref, id: x.id, desc: x.type + " — من غير تفصيل بنود", qty: 0, debit: x.debit, credit: x.credit, balance: bal }); return; }
+        ls.forEach(l => flat.push({ date: l.date, ref: l.ref, id: l.id, desc: (l.code ? l.code + " — " : "") + (l.description || ""), qty: num(l.qty), unit: l.unit, debit: num(l.debit), credit: num(l.credit), balance: bal }));
+      });
+      headCols = ["التاريخ", "الفاتورة", "الصنف", "الكمية", "مدين", "دائن"];
+      bodyRows = flat.map(x => `<tr>
+        <td data-label="التاريخ" class="nowrap">${fmtDate(x.date)}</td>
+        <td data-label="الفاتورة">${x.id ? `<a href="#/invoice/${esc(x.id)}">${esc(x.ref)}</a>` : esc(x.ref)}</td>
+        <td data-label="الصنف">${esc(x.desc)}</td>
+        <td data-label="الكمية" class="num">${x.qty ? qtyFmt(x.qty) + (x.unit ? " " + esc(x.unit) : "") : "—"}</td>
+        <td data-label="مدين" class="num">${x.debit ? money(x.debit) : "—"}</td>
+        <td data-label="دائن" class="num">${x.credit ? money(x.credit) : "—"}</td></tr>`);
+      totDebit = round2(flat.reduce((a, x) => a + num(x.debit), 0));
+      totCredit = round2(flat.reduce((a, x) => a + num(x.credit), 0));
+    } else if (detail === "months") {
+      const m = {};
+      rows.forEach(x => {
+        const k = String(x.date).slice(0, 7);
+        m[k] = m[k] || { month: k, count: 0, debit: 0, credit: 0 };
+        m[k].count++; m[k].debit += num(x.debit); m[k].credit += num(x.credit);
+      });
+      let bal = num(d.opening);
+      const list = Object.keys(m).sort();
+      headCols = ["الشهر", "حركات", "مدين", "دائن", "الرصيد"];
+      bodyRows = list.map(k => {
+        const x = m[k];
+        bal = round2(bal + x.debit - x.credit);
+        return `<tr>
+          <td data-label="الشهر" class="nowrap">${monthLabel(k + "-01")}</td>
+          <td data-label="حركات" class="num">${x.count}</td>
+          <td data-label="مدين" class="num">${x.debit ? money(x.debit) : "—"}</td>
+          <td data-label="دائن" class="num">${x.credit ? money(x.credit) : "—"}</td>
+          <td data-label="الرصيد" class="num"><strong>${money(bal)}</strong></td></tr>`;
+      });
+      totDebit = round2(list.reduce((a, k) => a + m[k].debit, 0));
+      totCredit = round2(list.reduce((a, k) => a + m[k].credit, 0));
+    } else {
+      headCols = ["التاريخ", "النوع", "المرجع", "مدين", "دائن", "الرصيد"];
+      bodyRows = rows.map(x => `<tr>
+        <td data-label="التاريخ" class="nowrap">${fmtDate(x.date)}</td>
+        <td data-label="النوع">${esc(x.type)}</td>
+        <td data-label="المرجع">${x.id ? `<a href="#/invoice/${esc(x.id)}">${esc(x.ref)}</a>` : esc(x.ref)}</td>
+        <td data-label="مدين" class="num">${x.debit ? money(x.debit) : "—"}</td>
+        <td data-label="دائن" class="num">${x.credit ? money(x.credit) : "—"}</td>
+        <td data-label="الرصيد" class="num"><strong>${money(x.balance)}</strong></td></tr>`);
+    }
+    const colCount = headCols.length;
+    const emptyMsg = detail === "items" ? "لا توجد بنود في الفترة" : detail === "months" ? "لا توجد شهور في الفترة" : "لا توجد حركات في الفترة";
+
     $("#st-body").innerHTML = `
       <div class="card">
         <div class="card-head"><div><h3>${esc(c.name || "")}</h3><div class="tiny muted">${esc(c.code || "")} ${c.tax_no ? "• " + esc(c.tax_no) : ""} ${c.phone ? "• " + esc(c.phone) : ""}</div>
           <div class="tiny" style="margin-top:2px;font-weight:700">من ${fmtDate(from)} إلى ${fmtDate(to)}</div></div></div>
-        <div class="kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+        <div class="kpis st-kpis" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
           ${kpi("رصيد افتتاحي", money(d.opening))}
           ${kpi("حركة الفترة", money(periodNet))}
           ${kpi("الرصيد الحالي", money(d.closing), "", "accent")}
         </div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+        <div class="table-wrap st-wrap"><table class="st-table">
+          <thead><tr>${headCols.map(h => `<th>${h}</th>`).join("")}</tr></thead>
           <tbody>
-            <tr><td colspan="5" class="muted">رصيد افتتاحي</td><td class="num">${money(d.opening)}</td></tr>
-            ${rows.map(x => `<tr><td class="nowrap">${fmtDate(x.date)}</td><td>${esc(x.type)}</td>
-              <td>${x.id ? `<a href="#/invoice/${esc(x.id)}">${esc(x.ref)}</a>` : esc(x.ref)}</td>
-              <td class="num">${x.debit ? money(x.debit) : "—"}</td><td class="num">${x.credit ? money(x.credit) : "—"}</td>
-              <td class="num"><strong>${money(x.balance)}</strong></td></tr>`).join("")}
-            ${!rows.length ? `<tr><td colspan="6" class="center muted">لا توجد حركات في الفترة</td></tr>` : ""}
+            <tr><td data-label="رصيد افتتاحي" colspan="${colCount - 1}" class="muted">رصيد افتتاحي</td><td data-label="الرصيد" class="num">${money(d.opening)}</td></tr>
+            ${bodyRows.join("")}
+            ${!rows.length ? `<tr><td data-label="" colspan="${colCount}" class="center muted">${emptyMsg}</td></tr>` : ""}
           </tbody>
-          <tfoot><tr><th colspan="3">الإجمالي</th><th class="num">${money(rows.reduce((s, x) => s + num(x.debit), 0))}</th>
-            <th class="num">${money(rows.reduce((s, x) => s + num(x.credit), 0))}</th><th class="num">${money(d.closing)}</th></tr></tfoot>
+          <tfoot><tr><th colspan="${colCount - 3}">${footLabel}</th><th class="num">${money(totDebit)}</th>
+            <th class="num">${money(totCredit)}</th><th class="num">${money(d.closing)}</th></tr></tfoot>
         </table></div>
+        <div class="st-totals-m">
+          <div class="row"><span>مدين الفترة</span><span class="num">${money(totDebit)}</span></div>
+          <div class="row"><span>دائن الفترة</span><span class="num">${money(totCredit)}</span></div>
+          <div class="row"><span>الرصيد الحالي</span><span class="num">${money(d.closing)}</span></div>
+        </div>
         <div class="row" style="margin-top:10px">
           <button class="btn btn-sm" id="st-csv">${icon("download")} CSV</button>
           <button class="btn btn-sm" id="st-xlsx">${icon("file")} Excel</button>
         </div>
       </div>`;
-    $("#st-cust").onchange = e => { location.hash = `#/statement?customer=${e.target.value}&from=${from}&to=${to}`; };
-    $("#st-from").onchange = e => { location.hash = `#/statement?customer=${cid}&from=${e.target.value}&to=${to}`; };
-    $("#st-to").onchange = e => { location.hash = `#/statement?customer=${cid}&from=${from}&to=${e.target.value}`; };
-    const dataRows = [["التاريخ", "النوع", "المرجع", "مدين", "دائن", "الرصيد"]].concat(rows.map(x => [x.date, x.type, x.ref, num(x.debit), num(x.credit), num(x.balance)]));
-    $("#st-csv").onclick = () => exportCsv(`كشف-${c.name || cid}-${to}.csv`, dataRows);
-    $("#st-xlsx").onclick = () => exportXlsx(`كشف-${c.name || cid}-${to}.xlsx`, dataRows, "كشف حساب", [12, 14, 18, 14, 14, 14]);
+    $("#st-cust").onchange = e => { location.hash = q({ customer: e.target.value }); };
+    $("#st-from").onchange = e => { location.hash = q({ from: e.target.value }); };
+    $("#st-to").onchange = e => { location.hash = q({ to: e.target.value }); };
+    $("#st-detail").onclick = e => { const b = e.target.closest("button[data-d]"); if (b) location.hash = q({ d: b.dataset.d }); };
+    const plain = (detail === "items")
+      ? [["التاريخ", "الفاتورة", "الصنف", "الكمية", "مدين", "دائن"]].concat(
+          (() => { const out = []; const byInv = {}; (d.lines || []).forEach(l => { (byInv[l.id] = byInv[l.id] || []).push(l); });
+            rows.forEach(x => { if (!x.id) { out.push([x.date, x.ref, x.type, 0, num(x.debit), num(x.credit)]); return; }
+              (byInv[x.id] || []).forEach(l => out.push([l.date, l.ref, (l.code ? l.code + " — " : "") + (l.description || ""), num(l.qty), num(l.debit), num(l.credit)])); });
+            return out; })())
+      : (detail === "months")
+        ? [["الشهر", "حركات", "مدين", "دائن"]].concat((() => { const m = {}; rows.forEach(x => { const k = String(x.date).slice(0, 7); m[k] = m[k] || { c: 0, d: 0, cr: 0 }; m[k].c++; m[k].d += num(x.debit); m[k].cr += num(x.credit); }); return Object.keys(m).sort().map(k => [k, m[k].c, round2(m[k].d), round2(m[k].cr)]); })())
+        : [["التاريخ", "النوع", "المرجع", "مدين", "دائن", "الرصيد"]].concat(rows.map(x => [x.date, x.type, x.ref, num(x.debit), num(x.credit), num(x.balance)]));
+    const fileTag = detail === "items" ? "أصناف" : detail === "months" ? "شهور" : "فواتير";
+    $("#st-csv").onclick = () => exportCsv(`كشف-${c.name || cid}-${fileTag}-${to}.csv`, plain);
+    $("#st-xlsx").onclick = () => exportXlsx(`كشف-${c.name || cid}-${fileTag}-${to}.xlsx`, plain, "كشف حساب", [12, 14, 18, 14, 14, 14]);
     $("#st-print").onclick = () => printHtml(`<div class="doc">${companyHead()}
       <h3 style="margin-bottom:10px">كشف حساب — ${esc(c.name || "")}</h3>
       <p class="small">من ${fmtDate(from)} إلى ${fmtDate(to)} • الرصيد الافتتاحي: ${money(d.opening)} ج.م • حركة الفترة: ${money(periodNet)} ج.م</p>
-      <table><thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
-      <tbody>${rows.map(x => `<tr><td>${fmtDate(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.ref)}</td>
-        <td>${x.debit ? money(x.debit) : "—"}</td><td>${x.credit ? money(x.credit) : "—"}</td><td>${money(x.balance)}</td></tr>`).join("")}</tbody></table>
-      <p style="margin-top:12px"><strong>إجمالي الفترة: ${money(periodNet)} ج.م</strong></p>
+      <table><thead><tr>${headCols.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${bodyRows.join("")}</tbody></table>
+      <p style="margin-top:12px"><strong>إجمالي الفترة: ${money(periodNet)} ج.م</strong> • مدين ${money(totDebit)} • دائن ${money(totCredit)}</p>
       <p class="small" style="margin-top:4px">الرصيد المستحق حتى ${fmtDate(to)}: ${money(d.closing)} ج.م</p></div>`, `كشف حساب - ${c.name || cid} - ${to}`);
   }
   load();
@@ -4470,7 +4719,12 @@ VIEWS.products = async function (view) {
         <div class="field"><label>فئة الضريبة</label><select class="select" id="pr-vat">
           <option value="14" ${num(p.vat_rate) === 14 ? "selected" : ""}>14%</option>
           <option value="5" ${num(p.vat_rate) === 5 ? "selected" : ""}>5%</option>
-          <option value="0" ${num(p.vat_rate) === 0 ? "selected" : ""}>معفى</option></select></div>
+          <option value="0" ${num(p.vat_rate) === 0 ? "selected" : ""}>0%</option></select></div>
+        <div class="field"><label>نوع الضريبة في ETA</label><select class="select" id="pr-taxtype">
+          <option value="V009" ${prodTaxType(p) === "V009" ? "selected" : ""}>خاضع لض.ق.م (V009)</option>
+          <option value="V003" ${prodTaxType(p) === "V003" ? "selected" : ""}>معفى (V003)</option>
+          <option value="V004" ${prodTaxType(p) === "V004" ? "selected" : ""}>غير خاضع للضريبة (V004)</option></select>
+          <span class="tiny muted">بيتحط في عمود «ضريبة 1 فرعي» في ملف المنصة.</span></div>
         <div class="field"><label>سعر البيع</label><input class="input num" type="number" step="0.01" id="pr-price" value="${num(p.price)}"></div>
         <div class="field"><label>التكلفة</label><input class="input num" type="number" step="0.01" id="pr-cost" value="${num(p.cost)}"></div>
         <div class="field"><label>المخزون</label><input class="input num" type="number" step="0.001" id="pr-stock" value="${num(p.stock)}"></div>
@@ -4482,7 +4736,9 @@ VIEWS.products = async function (view) {
     $("#pr-save").onclick = async () => {
       const payload = { product: Object.assign({}, p, {
         name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
-        unit_code: $("#pr-unit").value.trim() || "EA", vat_rate: num($("#pr-vat").value),
+        unit_code: $("#pr-unit").value.trim() || "EA",
+        vat_rate: (String($("#pr-taxtype").value) === "V009" ? num($("#pr-vat").value) : 0),
+        tax_type: String($("#pr-taxtype").value),
         price: num($("#pr-price").value), cost: num($("#pr-cost").value),
         min_stock: num($("#pr-min").value), active: p.active || "1"
       }) };
