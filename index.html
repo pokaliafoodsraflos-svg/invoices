@@ -3016,6 +3016,10 @@ VIEWS.invoices = async function (view) {
       <div class="field"><label>آخر رقم فاتورة ضريبية مسجل عندك</label>
         <input class="input ltr num" id="eta-last" type="number" inputmode="numeric" value="${esc(last)}" placeholder="مثال: 1520">
         <span class="tiny muted">الترقيم متسلسل على الشركة كلها. الفواتير اللي عندها رقم بتفضل بيه زي ما هو.</span></div>
+      <label class="check" id="eta-date-wrap" style="display:flex;align-items:center;gap:8px;margin:4px 0 10px;font-size:13px;font-weight:600">
+        <input type="checkbox" id="eta-date" style="width:20px;height:20px;accent-color:var(--accent)">
+        <span>ضيف تاريخ الفاتورة</span></label>
+      <div id="eta-date-note"></div>
       ${need.length ? `<div class="table-wrap eta-tbl" style="max-height:230px;overflow:auto;margin-top:10px"><table><thead><tr><th>#</th><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>هياخد رقم</th></tr></thead><tbody>
         ${need.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="ltr">${esc(i.invoice_no)}</td><td>${fmtDate(i.date)}</td><td>${esc(customerById(i.customer_id).name || "")}</td><td class="num">${last === "" ? "?" : num(last) + k + 1}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="small muted">كل الفواتير المحددة عندها رقم ضريبي بالفعل — التصدير هيستخدمه.</p>`}
@@ -3036,6 +3040,17 @@ VIEWS.invoices = async function (view) {
     };
     let dupAck = false;
     const etaWarn = html => { const w = $("#eta-warn"); if (w) w.innerHTML = html; };
+    /* الافتراضي: تاريخ الإصدار فاضي (ملف MiniERP). لو علّم الخانة، التاريخ يرجع زي v18. */
+    const dateWarn = () => {
+      const addDate = !!($("#eta-date") && $("#eta-date").checked);
+      const box = $("#eta-date-note");
+      if (box) box.innerHTML = addDate ? "" : `<div class="card" style="border-color:#e6a5a5;background:#fdecec;margin:0 0 10px">
+        <div style="font-weight:800;margin-bottom:4px">تاريخ الإصدار طالع فاضي — ده ملف MiniERP</div>
+        <div class="small">عمود «تاريخ الفاتورة» (AF) مش هيتكتب في أي صف. ده ملف بيتسلّم لأداة بتكمّل تاريخ الإصدار وقت التقديم. لو هترفعه للمنصة على طول، علّم «ضيف تاريخ الفاتورة» وإلا المنصة هترفضه.</div></div>`;
+      return addDate;
+    };
+    if ($("#eta-date")) $("#eta-date").onchange = dateWarn;
+    dateWarn();
     (function etaPreflight() {
       const withDisc = invs.filter(i => num(i.inv_discount_amount) > 0);
       const notesNoUuid = cns.filter(i => {
@@ -3080,7 +3095,8 @@ VIEWS.invoices = async function (view) {
           btn.textContent = "تصدير برضه";
           return;
         }
-        if (portalOnly) exportEtaPortal(r.rows); else exportEta(r.rows);
+        const addDate = !!($("#eta-date") && $("#eta-date").checked);
+        if (portalOnly) exportEtaPortal(r.rows, { blankDate: !addDate }); else exportEta(r.rows, { blankDate: !addDate });
         try { await api("etaMarkExported", { ids }); } catch (e) {}
         closeOverlay();
         const dist = (r.distributed || []);
@@ -3171,7 +3187,9 @@ function etaDateCell_(iso) {
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
 }
 /* صفوف قالب المنصة: 48 عمود بالترتيب الرسمي. اللي مفيش له بيانات عندنا بيفضل فاضي */
-function etaSheetRows(rows) {
+function etaSheetRows(rows, opts) {
+  /* خيار MiniERP: تاريخ الإصدار بيتساب فاضي والأداة بتحطه وقت التقديم */
+  const blankDate = !!(opts && opts.blankDate);
   return (rows || []).map(r => {
     const dc = String(r.doc_code || "").trim().toUpperCase();
     const dt = String(r.doc_type || "");
@@ -3208,7 +3226,7 @@ function etaSheetRows(rows) {
     out[22] = "مصر (EG)";
     out[23] = String(r.governorate || "");
     out[27] = String(r.po_no || "");
-    out[31] = etaDateCell_(r.date);
+    out[31] = blankDate ? "" : etaDateCell_(r.date);
     out[33] = String(r.ref_uuid || "");
     return out;
   });
@@ -3240,12 +3258,12 @@ function exportEtaCodes(rows) {
   exportXlsx(`ETA-${todayISO()}-أرقام.xlsx`, codes, ETA_CODES_SHEET, [24, 30, 16, 34, 62, 18, 26]);
 }
 /* ملف المنصة: ورقة واحدة اسمها «فواتير» بالـ48 عمود بتوع القالب الرسمي — ده اللي بيترفع */
-function exportEtaPortal(rows) {
-  exportXlsx(`ETA-Portal-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "فواتير", ETA_WIDTHS);
+function exportEtaPortal(rows, opts) {
+  exportXlsx(`ETA-Portal-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows, opts)), "فواتير", ETA_WIDTHS);
 }
 /* التصدير الكامل: ملف المنصة + ملف الأرقام، اتنين لوحدهم */
-function exportEta(rows) {
-  exportEtaPortal(rows);
+function exportEta(rows, opts) {
+  exportEtaPortal(rows, opts);
   setTimeout(() => { try { exportEtaCodes(rows); } catch (e) {} }, 800);
 }
 /* ---------- ملف المطابقة: نفس شكل ملف المطابقة اللي بيتعمل بالإيد ---------- */
