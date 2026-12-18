@@ -409,7 +409,11 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .quote-edit .qe-incl{grid-column:1/-1;margin-top:-2px}
 .quote-edit .qe-incl b{color:var(--ink)}
 .qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
-@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}}
+@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:16px;height:16px;margin-inline-end:3px;border-radius:3px}}
+/* صورة الصنف في جدول عرض السعر: مصغّر صغير جنب الاسم، ولو مفيش صورة مفيش أي أثر */
+.q-thumb{width:22px;height:22px;object-fit:cover;border-radius:5px;vertical-align:middle;margin-inline-end:6px;flex:0 0 auto}
+.m-line .q-thumb{width:30px;height:30px;margin-inline-end:8px;align-self:center}
+@media print{.q-thumb{width:20px;height:20px}}
 .qdoc th{white-space:normal}
 @media(max-width:639px){#q-prev .qdoc-screen{display:none}}
 
@@ -1395,7 +1399,7 @@ const Mock = {
       { id: "b2", customer_id: "c1", name: "فرع مدينة نصر", governorate: "القاهرة", address: "عباس العقاد", phone: "", active: "1" },
       { id: "b3", customer_id: "c3", name: "المخزن الرئيسي", governorate: "القاهرة", address: "الدائري", phone: "", active: "1" }
     ];
-    const P = (code, barcode, name, unit, price, cost, vat, stock, min) => ({ id: "p" + code, code, barcode, name, unit_code: unit, price, cost, vat_rate: vat, stock, min_stock: min, active: "1", category: "مواد غذائية" });
+    const P = (code, barcode, name, unit, price, cost, vat, stock, min) => ({ id: "p" + code, code, barcode, name, unit_code: unit, price, cost, vat_rate: vat, stock, min_stock: min, active: "1", category: "مواد غذائية", tax_code: "EG-" + code.replace(/^SKU-/, "") + "-1", tax_type: "V009" });
     const products = [
       P("SKU-1001", "6221031001011", "زيت عافية ذرة ١ لتر", "EA", 72, 62, 14, 240, 40),
       P("SKU-1002", "6221031001028", "أرز مصري فاخر ١ كجم", "KGM", 32, 26, 14, 180, 30),
@@ -1788,7 +1792,7 @@ const Mock = {
         if (missing.length) err("الفواتير دي لسه من غير رقم ضريبي: " + missing.join("، ") + " — رقّمها الأول وبعدين اصدّر.");
         const noUuid = picked.filter(i => (i.doc_type === "credit_note" || i.doc_type === "debit_note") && !String(((this.inv(i.ref_invoice_id) || {}).tax_uuid) || "").trim());
         if (noUuid.length) err("الإشعارات دي مش لاقية UUID الفاتورة الأصلية: " + noUuid.map(i => i.invoice_no).join("،"));
-        const rows = [], distributed = [], badTax = [];
+        const rows = [], distributed = [], badTax = [], noTaxCode = [];
         picked.forEach(i => {
           const c = this.cust(i.customer_id) || {};
           const ls = (i.lines || []);
@@ -1802,12 +1806,16 @@ const Mock = {
             const rawType = String(l.tax_type == null ? "" : l.tax_type).trim();
             const sub = ({ T1: "V009", V009: "V009", V003: "V003", T0: "V003", V004: "V004" })[rawType.toUpperCase()] || "";
             if (!sub) badTax.push(i.invoice_no + " — " + (l.description || l.code || ""));
+            const prod = (db.products || []).filter(x => String(x.id) === String(l.product_id))[0] || null;
+            const taxCode = prod ? String(prod.tax_code || "").trim() : "";
+            if (!taxCode) noTaxCode.push(i.invoice_no + " — " + (prod ? String(prod.name || prod.code || "") : (l.description || l.code || "")));
             const rate = sub === "V009" ? (num(l.tax_rate) || num(db.settings.default_vat) || 14) : 0;
             rows.push({
               invoice_id: i.id, invoice_no: String(i.tax_invoice_no || "").trim(), internal_no: i.invoice_no, po_no: i.po_no || "",
               doc_type: i.doc_type === "credit_note" ? "إشعار دائن" : (i.doc_type === "debit_note" ? "إشعار مدين" : "فاتورة"),
               receiver_type: c.customer_type === "company" ? "شركة" : "فرد", receiver_tax: c.tax_no || "", receiver_name: c.name,
-              code: l.code, description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
+              code: taxCode, barcode: (prod ? String(prod.barcode || "") : "") || String(l.code || ""),
+              description: l.description, unit: l.unit_code || "EA", price: round2(l.price), qty: num(l.qty),
               currency: "EGP", rate: 1, tax_type: rawType || "T1", tax_sub: sub, tax_rate: rate,
               discount: round2(l.discount || 0), inv_discount: (k === target && disc > 0) ? disc : 0,
               governorate: c.governorate || "", date: i.date, address: c.address || "", ref_uuid: refUuid,
@@ -1816,6 +1824,7 @@ const Mock = {
             });
           });
         });
+        if (noTaxCode.length) err("الأصناف دي من غير «كود الصنف في ETA»: " + noTaxCode.slice(0, 6).join(" • ") + " — افتح الصنف وحط الكود وبعدين اصدّر.");
         if (badTax.length) err("فيه بنود نوع الضريبة بتاعها مش متحدد: " + badTax.slice(0, 6).join(" • "));
         let log = [];
         try { log = JSON.parse(db.settings.eta_export_log || "[]"); } catch (e) { log = []; }
@@ -1824,15 +1833,18 @@ const Mock = {
         return ok({ rows, dupes, distributed });
       }
       case "etaMarkExported": {
+        const isSub = String(p.kind || "") === "sub";
         const ids = (p.ids || []).map(String);
         let log = [];
         try { log = JSON.parse(db.settings.eta_export_log || "[]"); } catch (e) { log = []; }
         const now = new Date().toISOString();
         ids.forEach(id => {
-          const i = this.inv(id); if (!i) return;
+          const i = isSub ? (db.subInvoices || []).filter(x => String(x.id) === String(id))[0] : this.inv(id);
+          if (!i) return;
+          const no = isSub ? (i.eta_no || i.invoice_no) : (i.tax_invoice_no || i.invoice_no);
           const e = log.filter(x => String(x.id) === id)[0];
-          if (e) { e.at = now; e.no = i.tax_invoice_no || i.invoice_no; }
-          else log.push({ id: id, no: i.tax_invoice_no || i.invoice_no, at: now });
+          if (e) { e.at = now; e.no = no; }
+          else log.push({ id: id, no: no, at: now });
         });
         db.settings.eta_export_log = JSON.stringify(log.slice(-800));
         this.save();
@@ -2010,6 +2022,11 @@ const Mock = {
       case "rmPinStatus": case "rmPinUnlock": case "rmPinSet": case "rmPinChange": return recipeDemoAuth(action, p);
       case "rmList": case "rmImport": case "rmMove": case "rmPackagingCreate": case "rmPackagingThreshold":
       case "rmRecipeGet": case "rmRecipeSave": case "rmRecipeCalc": case "rmRecipeFamilyImport": case "rmRecipePackagingSave": return rmDemo(action, p, this);
+      case "uploadProductImage": {
+        const data = String(p.data || "").replace(/^data:[^,]*,/, "");
+        if (!data) err("مفيش صورة مرفوعة");
+        return ok({ url: "data:" + (p.mime || "image/jpeg") + ";base64," + data, file_id: "demo", view_url: "" });
+      }
       case "subSetup": return ok({ created: [], added: [], setup: { ok: true, missing: [], message: "" } });
       case "subList": {
         const invs = (db.subInvoices || []).slice()
@@ -2150,22 +2167,53 @@ const Mock = {
         return ok({ invoice: inv, eta_warn: warns[inv.id] || "" });
       }
       case "subRows": {
+        const ids = (p.ids || []).map(String);
+        const picked = (ids.length ? (db.subInvoices || []).filter(i => ids.includes(String(i.id))) : (db.subInvoices || []).slice())
+          .filter(i => i.status !== "cancelled");
+        const subTax = t => { const v = String(t == null ? "" : t).trim().toUpperCase(); if (v === "V003" || v === "T0") return "V003"; if (v === "V004") return "V004"; if (v === "V009" || v === "T1") return "V009"; return ""; };
+        const nextSerial = () => {
+          let m = num(db.settings.tax_serial_last) || 0;
+          (db.invoices || []).forEach(i => { const n = Number(etaDigits(i.tax_invoice_no)) || 0; if (n > m) m = n; });
+          (db.subInvoices || []).forEach(i => { const n = Number(etaDigits(i.eta_no)) || 0; if (n > m) m = n; });
+          db.settings.tax_serial_last = String(m + 1);
+          return String(m + 1);
+        };
+        const assigned = [];
+        picked.forEach(i => {
+          const cur = String(i.eta_no || "").trim();
+          if (cur) { const n = Number(etaDigits(cur)) || 0; if (n > (num(db.settings.tax_serial_last) || 0)) db.settings.tax_serial_last = String(n); return; }
+          i.eta_no = nextSerial();
+          assigned.push({ id: i.id, invoice_no: i.invoice_no, serial: i.eta_no });
+        });
+        const pmByCode = {}, pmByBarcode = {};
+        (db.products || []).forEach(pr => { const c = String(pr.code || "").trim().toUpperCase(); if (c) pmByCode[c] = pr; const b = String(pr.barcode || "").trim(); if (b) pmByBarcode[b] = pr; });
         const out = [];
-        const missing = (db.subInvoices || []).filter(i => i.status !== "cancelled" && !String(i.eta_no || "").trim());
-        if (missing.length) err("فيه فاتورة فرعية من غير «رقم المنصة»: " + missing.map(i => i.invoice_no).join("، ") + " — افتحها وحدّد الرقم قبل التصدير.");
-        (db.subInvoices || []).slice()
-          .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.serial) - num(a.serial)))
-          .forEach(i => { if (i.status === "cancelled") return; (i.lines || []).forEach(l => out.push({
-            invoice_no: i.eta_no, internal_no: i.invoice_no, po_no: "", doc_type: "invoice",
-            receiver_type: i.customer_type === "company" ? "شركة" : "فرد",
-            receiver_tax: i.customer_tax_no || "", receiver_name: i.customer_name || "",
-            code: l.code, description: l.description, unit: l.unit_code || "EA",
-            price: round2(l.price), qty: num(l.qty), currency: "EGP", rate: 1, tax_type: "T1",
-            tax_rate: num(l.tax_rate), withholding: "", governorate: i.governorate || "",
-            date: i.date, discount: round2(l.discount), address: i.customer_address || "",
-            doc_code: "I", receiver_code: i.customer_type === "company" ? "B" : "P"
-          })); });
-        return ok({ rows: out });
+        picked.forEach(i => {
+          (i.lines || []).slice().sort((a, b) => num(a.line_no) - num(b.line_no)).forEach(l => {
+            const rawType = String(l.tax_type == null ? "" : l.tax_type).trim();
+            const sub = subTax(rawType) || "V009";
+            const rate = sub === "V009" ? num(l.tax_rate) : 0;
+            const lineCode = String(l.code || "").trim();
+            const prod = pmByCode[lineCode.toUpperCase()] || pmByBarcode[lineCode] || null;
+            const taxCode = prod ? String(prod.tax_code || "").trim() : "";
+            out.push({
+              invoice_id: i.id, invoice_no: String(i.eta_no || ""), internal_no: i.invoice_no, po_no: "",
+              doc_type: "فاتورة",
+              receiver_type: i.customer_type === "company" ? "شركة" : "فرد",
+              receiver_tax: i.customer_tax_no || "", receiver_name: i.customer_name || "",
+              code: taxCode || lineCode, barcode: (prod ? String(prod.barcode || "") : "") || lineCode,
+              description: l.description, unit: l.unit_code || "EA",
+              price: round2(l.price), qty: num(l.qty), currency: "EGP", rate: 1,
+              tax_type: rawType || "T1", tax_sub: sub, tax_rate: rate,
+              withholding: "", governorate: i.governorate || "", date: i.date,
+              discount: round2(l.discount || 0), inv_discount: 0,
+              address: i.customer_address || "", ref_uuid: "", doc_code: "I",
+              receiver_code: i.customer_type === "company" ? "B" : "P"
+            });
+          });
+        });
+        this.save();
+        return ok({ rows: out, assigned: assigned });
       }
       default: err("أمر غير معروف: " + action);
     }
@@ -3211,7 +3259,8 @@ function etaSheetRows(rows, opts) {
     out[2] = recvLabel;
     out[3] = String(r.receiver_tax || "");
     out[4] = String(r.receiver_name || "");
-    out[5] = String(r.code || "");
+    out[5] = String(r.tax_code || r.code || "");   /* كود الصنف في ETA — مش الباركود */
+    out[6] = String(r.barcode || "");              /* الكود الداخلي: الباركود بتاعه */
     out[7] = String(r.description || "");
     out[8] = etaUnitLabel_(r.unit);
     out[9] = num(r.price);
@@ -4499,7 +4548,7 @@ function quoteCalc_(q) {
     const grossUnit = missing ? null : (q.vatIncluded ? price : price * (1 + r / 100));
     const net = round2(qty * netUnit);
     const vat = round2(net * r / 100);
-    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", qty: qty, price: price, rate: rate, missing: missing,
+    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", image: String(p.image_url || ""), qty: qty, price: price, rate: rate, missing: missing,
       netUnit: round2(netUnit), grossUnit: grossUnit === null ? null : round2(grossUnit), net: net, vat: vat, total: round2(net + vat) };
   });
   const subtotal = round2(lines.reduce((a, l) => a + l.net, 0));
@@ -4523,7 +4572,7 @@ function quoteDocHtml(q) {
     </div>
     <table>
       <thead><tr><th>#</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>قبل الضريبة</th><th>شامل الضريبة</th><th>الإجمالي</th></tr></thead>
-      <tbody>${t.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
+      <tbody>${t.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
         <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.netUnit)}</td>
         <td class="num">${l.missing ? "—" : money(l.grossUnit)}</td><td class="num"><strong>${money(l.net)}</strong></td></tr>`).join("")}</tbody>
     </table>
@@ -4548,6 +4597,7 @@ function quoteMobHtml(q) {
     </div>
     <div class="m-lines">${t.lines.map((l, i) => `<div class="m-line">
       <div class="ml-top"><span class="ml-no">${i + 1}</span>
+        ${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}
         <div class="ml-name">${esc(l.name)}</div>
         <div class="ml-total">${money(l.net)}</div></div>
       <div class="ml-sub"><span class="ltr">${esc(l.code || "")}</span><span>${esc(l.unit || "")}</span></div>
@@ -4707,13 +4757,40 @@ VIEWS.quote = async function (view) {
 };
 
 /* ---------- الأصناف ---------- */
+/* تصغير الصورة قبل الرفع: 900 بكسل كفاية لعرض السعر وبتخلي الرفع سريع */
+function downscaleImage_(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = () => reject(new Error("تعذر قراءة الصورة"));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("الملف مش صورة"));
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const cv = document.createElement("canvas");
+          cv.width = w; cv.height = h;
+          cv.getContext("2d").drawImage(img, 0, 0, w, h);
+          const url = cv.toDataURL("image/jpeg", 0.82);
+          resolve({ base64: url.replace(/^data:[^,]*,/, ""), mime: "image/jpeg" });
+        } catch (e) { reject(e); }
+      };
+      img.src = String(fr.result || "");
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
 VIEWS.products = async function (view) {
   let q = "", lowOnly = false;
-  view.innerHTML = `${head("الأصناف", `<button class="btn btn-primary btn-sm" id="add-prod">${icon("plus")} صنف</button>`)}
+  view.innerHTML = `${head("الأصناف", `<button class="btn btn-sm" id="exp-prod">${icon("download")} تصدير الأصناف</button><button class="btn btn-primary btn-sm" id="add-prod">${icon("plus")} صنف</button>`)}
     <div class="toolbar">
       <div class="searchbox">${icon("search")}<input class="input" id="p-q" placeholder="اسم أو كود أو باركود"></div>
       <label class="check"><input type="checkbox" id="p-low"> أقل من الحد الأدنى</label>
     </div>
+    <div id="prod-missing"></div>
     <div id="prod-list"></div>`;
   function renderList() {
     const rows = activeProducts().filter(p => !lowOnly || num(p.stock) <= num(p.min_stock))
@@ -4725,7 +4802,17 @@ VIEWS.products = async function (view) {
         <button class="icon-btn" data-edit="${esc(p.id)}">${icon("edit")}</button></div>`).join("")}</div>`
       : emptyState("box", "لا توجد أصناف", "أضف صنفاً جديداً");
     $$("[data-edit]").forEach(b => b.onclick = () => editProduct(b.dataset.edit));
+    const miss = activeProducts().filter(p => !String(p.tax_code || "").trim());
+    const box = $("#prod-missing");
+    if (box) box.innerHTML = miss.length ? `<div class="card" style="border-color:#e8c07d;background:var(--warn-soft);margin-bottom:10px">
+      <div style="font-weight:800;margin-bottom:4px">${miss.length} صنف من غير «كود الصنف في ETA»</div>
+      <div class="tiny muted">الأصناف دي مش هتتصدّر للمنصة لحد ما تكتب كودها. ${miss.length <= 8 ? miss.map(p => esc(p.name)).join(" • ") : "استخدم تصدير الأصناف واملأ العمود في Excel."}</div></div>` : "";
   }
+  $("#exp-prod").onclick = () => {
+    const cols = ["الكود", "الاسم", "الباركود", "كود الصنف في ETA", "الوحدة", "السعر", "التكلفة", "نسبة الضريبة", "نوع الضريبة", "المخزون", "الحد الأدنى"];
+    const rows = [cols].concat(activeProducts().map(p => [p.code || "", p.name || "", p.barcode || "", p.tax_code || "", p.unit_code || "", num(p.price), num(p.cost), num(p.vat_rate), String(p.tax_type || ""), num(p.stock), num(p.min_stock)]));
+    exportXlsx(`أصناف-${todayISO()}.xlsx`, rows, "الأصناف", [14, 30, 18, 20, 10, 10, 10, 12, 14, 10, 12]);
+  };
   function editProduct(id) {
     const p = state.products.find(x => x.id === id) || { active: "1", unit_code: "EA", vat_rate: num(state.settings.default_vat || 14), stock: 0, min_stock: 0, price: 0, cost: 0 };
     openSheet(`<div class="sheet-head"><h3>${id ? "تعديل صنف" : "صنف جديد"}</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
@@ -4733,6 +4820,16 @@ VIEWS.products = async function (view) {
         <div class="field" style="grid-column:1/-1"><label>اسم الصنف *</label><input class="input" id="pr-name" value="${esc(p.name || "")}"></div>
         <div class="field"><label>الكود *</label><input class="input ltr" id="pr-code" value="${esc(p.code || "")}"></div>
         <div class="field"><label>الباركود</label><input class="input ltr" id="pr-barcode" value="${esc(p.barcode || "")}"></div>
+        <div class="field"><label>كود الصنف في ETA</label><input class="input ltr" id="pr-taxcode" value="${esc(p.tax_code || "")}" placeholder="مثال: EG-123456789-1"><span class="tiny muted">ده اللي بيطلع في عمود «كود الصنف» في ملف المنصة — مش الباركود.</span></div>
+        <div class="field" style="grid-column:1/-1"><label>صورة الصنف</label>
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+            <img id="pr-img-prev" src="${esc(p.image_url || "")}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);${p.image_url ? "" : "display:none"}">
+            <input class="input ltr" id="pr-image" value="${esc(p.image_url || "")}" placeholder="رابط صورة، أو ارفع من الجهاز" style="flex:1 1 180px;min-width:0">
+            <label class="btn btn-sm" style="flex:0 0 auto;margin:0">${icon("plus")} صورة من الجهاز
+              <input type="file" id="pr-img-file" accept="image/*" style="display:none"></label>
+            <button class="btn btn-sm btn-ghost" id="pr-img-clear" type="button" style="flex:0 0 auto">مسح</button>
+          </div>
+          <span class="tiny muted">بتتحفظ في درايف وتظهر في جدول عرض السعر والطباعة. لو مفيش صورة، الجدول بيفضل زي ما هو.</span></div>
         <div class="field"><label>الوحدة</label><input class="input ltr" id="pr-unit" value="${esc(p.unit_code || "EA")}"></div>
         <div class="field"><label>فئة الضريبة</label><select class="select" id="pr-vat">
           <option value="14" ${num(p.vat_rate) === 14 ? "selected" : ""}>14%</option>
@@ -4751,9 +4848,31 @@ VIEWS.products = async function (view) {
       </div>
       <div class="row" style="margin-top:14px"><button class="btn btn-primary" id="pr-save" style="flex:1">حفظ</button>
       ${id ? `<a class="btn btn-ghost" data-close href="#/recipe?product=${encodeURIComponent(id)}">${icon('book')} ريسيبي</a>` : ''}</div>`);
+    const setImg = url => {
+      const inp = $("#pr-image"), prev = $("#pr-img-prev");
+      if (inp) inp.value = url || "";
+      if (prev) { if (url) { prev.src = url; prev.style.display = ""; } else { prev.removeAttribute("src"); prev.style.display = "none"; } }
+    };
+    const fi = $("#pr-img-file");
+    if (fi) fi.onchange = async () => {
+      const f = fi.files && fi.files[0];
+      if (!f) return;
+      try {
+        toast("بنرفع الصورة…", "");
+        const data = await downscaleImage_(f, 900);
+        const r = await api("uploadProductImage", { name: (p.code || p.name || "item"), data: data.base64, mime: data.mime });
+        setImg(r.url);
+        toast("الصورة اترفعت", "ok");
+      } catch (e) { toast(e.message || "تعذر رفع الصورة", "err"); }
+      finally { fi.value = ""; }
+    };
+    if ($("#pr-image")) $("#pr-image").oninput = () => setImg($("#pr-image").value.trim());
+    if ($("#pr-img-clear")) $("#pr-img-clear").onclick = () => setImg("");
     $("#pr-save").onclick = async () => {
       const payload = { product: Object.assign({}, p, {
         name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
+        tax_code: $("#pr-taxcode").value.trim(),
+        image_url: ($("#pr-image") ? $("#pr-image").value.trim() : ""),
         unit_code: $("#pr-unit").value.trim() || "EA",
         vat_rate: (String($("#pr-taxtype").value) === "V009" ? num($("#pr-vat").value) : 0),
         tax_type: String($("#pr-taxtype").value),
@@ -4933,7 +5052,7 @@ VIEWS.reports = async function (view, r) {
 /* ---------- استيراد البيانات (عملاء / أصناف / فروع / أسعار) ---------- */
 const IMPORT_ALIASES = {
   customers: { "الاسم": "name", "اسم العميل": "name", "name": "name", "الكود": "code", "كود العميل": "code", "code": "code", "الرقم الضريبي": "tax_no", "tax_no": "tax_no", "الهاتف": "phone", "phone": "phone", "العنوان": "address", "address": "address", "المحافظة": "governorate", "governorate": "governorate", "النوع": "customer_type", "customer_type": "customer_type", "رصيد افتتاحي": "opening_balance", "opening_balance": "opening_balance", "قائمة الأسعار": "price_list" },
-  products: { "وزن الوحدة": "unit_weight_g", "وزن الوحدة (جرام)": "unit_weight_g", "وزن الوحدة بالجرام": "unit_weight_g", "unit_weight_g": "unit_weight_g", "unit weight (g)": "unit_weight_g", "اسم الصنف": "name", "الصنف": "name", "الاسم": "name", "name": "name", "الكود": "code", "كود الصنف": "code", "code": "code", "الباركود": "barcode", "barcode": "barcode", "الوحدة": "unit_code", "unit_code": "unit_code", "السعر": "price", "سعر البيع": "price", "price": "price", "التكلفة": "cost", "cost": "cost", "نسبة الضريبة": "vat_rate", "الضريبة": "vat_rate", "vat_rate": "vat_rate", "المخزون": "stock", "stock": "stock", "الحد الأدنى": "min_stock", "min_stock": "min_stock" },
+  products: { "وزن الوحدة": "unit_weight_g", "وزن الوحدة (جرام)": "unit_weight_g", "وزن الوحدة بالجرام": "unit_weight_g", "unit_weight_g": "unit_weight_g", "unit weight (g)": "unit_weight_g", "اسم الصنف": "name", "الصنف": "name", "الاسم": "name", "name": "name", "الكود": "code", "كود الصنف": "code", "code": "code", "الباركود": "barcode", "barcode": "barcode", "كود الصنف في ETA": "tax_code", "كود الصنف في eta": "tax_code", "كود ETA": "tax_code", "tax_code": "tax_code", "eta code": "tax_code", "نوع الضريبة": "tax_type", "tax_type": "tax_type", "الوحدة": "unit_code", "unit_code": "unit_code", "السعر": "price", "سعر البيع": "price", "price": "price", "التكلفة": "cost", "cost": "cost", "نسبة الضريبة": "vat_rate", "الضريبة": "vat_rate", "vat_rate": "vat_rate", "المخزون": "stock", "stock": "stock", "الحد الأدنى": "min_stock", "min_stock": "min_stock" },
   branches: { "كود العميل": "customer_code", "العميل": "customer_code", "customer_code": "customer_code", "اسم الفرع": "name", "الفرع": "name", "name": "name", "المحافظة": "governorate", "العنوان": "address", "الهاتف": "phone" },
   prices: { "كود العميل": "customer_code", "العميل": "customer_code", "customer_code": "customer_code", "كود الصنف": "product_code", "الصنف": "product_code", "product_code": "product_code", "السعر": "price", "price": "price" },
   invoices: { "رقم الفاتورة": "invoice_no", "الفاتورة": "invoice_no", "invoice_no": "invoice_no", "كود العميل": "customer_code", "العميل": "customer_name", "customer": "customer_name", "التاريخ": "date", "date": "date", "كود الصنف": "code", "الصنف": "description", "الوصف": "description", "item": "description", "الكمية": "qty", "qty": "qty", "السعر": "price", "price": "price", "خصم": "discount", "discount": "discount", "الضريبة": "tax_rate", "نسبة الضريبة": "tax_rate", "vat": "tax_rate", "المدفوع": "paid", "paid": "paid", "الفرع": "branch", "branch": "branch", "ملاحظات": "notes" }
@@ -6220,11 +6339,11 @@ VIEWS.settings = async function (view) {
    ========================================================= */
 
 /* أعمدة ملف الاستيراد، بالترتيب اللي المستخدم بيملاه */
-const SUB_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "كود الصنف", "الوصف", "الكمية", "السعر", "نسبة الضريبة", "رقم المنصة"];
-const SUB_HEAD_WIDTHS = [16, 14, 26, 14, 32, 10, 10, 12, 14];
+const SUB_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "كود الصنف", "الوصف", "الكمية", "السعر", "نسبة الضريبة", "نوع الضريبة", "رقم المنصة"];
+const SUB_HEAD_WIDTHS = [16, 14, 26, 14, 32, 10, 10, 12, 16, 14];
 const SUB_TEMPLATE_SHEET = "الفواتير الفرعية";
 /* صف المثال اللي جوه النموذج — لو اتستورد زي ما هو بنرفضه برسالة واضحة بدل ما ندخّل فاتورة وهمية */
-const SUB_EXAMPLE = { invoice_no: "SUB-0001", customer: "شركة الدلتا للتوزيع", code: "SKU-1001", description: "زيت ذرة 1 لتر", qty: 24, price: 72, tax_rate: 14, eta_no: "429" };
+const SUB_EXAMPLE = { invoice_no: "SUB-0001", customer: "شركة الدلتا للتوزيع", code: "SKU-1001", description: "زيت ذرة 1 لتر", qty: 24, price: 72, tax_rate: 14, tax_type: "", eta_no: "429" };
 
 /* العناوين اللي بنقبلها في كل عمود (بعد توحيد الحروف) */
 const SUB_HEAD_ALIASES = {
@@ -6236,7 +6355,8 @@ const SUB_HEAD_ALIASES = {
   qty: ["الكمية", "الكميه", "كمية", "qty", "quantity"],
   price: ["السعر", "سعر الوحدة", "سعر", "price", "unit price", "unit_price"],
   tax_rate: ["نسبة الضريبة", "نسبه الضريبه", "الضريبة", "الضريبه", "نسبة الضريبة %", "ضريبة", "tax rate", "tax_rate", "vat", "vat rate"],
-  eta_no: ["رقم المنصة", "رقم منصه", "رقم الفاتورة الضريبية", "الرقم الضريبي للفاتورة", "eta no", "eta_no", "eta number", "tax no", "tax_no"]
+  eta_no: ["رقم المنصة", "رقم منصه", "رقم الفاتورة الضريبية", "الرقم الضريبي للفاتورة", "eta no", "eta_no", "eta number", "tax no", "tax_no"],
+  tax_type: ["نوع الضريبة", "نوع الضريبه", "نوع ضريبة البند", "tax type", "tax_type", "vat type", "vat_type"]
 };
 
 function subHeadNorm_(s) {
@@ -6297,7 +6417,8 @@ async function subRowsFromFile(file) {
       invoice_no: get(r, "invoice_no"), date: get(r, "date"), customer: get(r, "customer"),
       eta_no: get(r, "eta_no"),
       code: get(r, "code"), description: get(r, "description"),
-      qty: get(r, "qty"), price: get(r, "price"), tax_rate: get(r, "tax_rate")
+      qty: get(r, "qty"), price: get(r, "price"), tax_rate: get(r, "tax_rate"),
+      tax_type: get(r, "tax_type")
     });
   }
   return rows;
@@ -6351,12 +6472,49 @@ function subDownloadTemplate() {
 }
 
 /* ---------- تصدير ETA: نفس كود التصدير الأساسي بالظبط، بس من الفواتير الفرعية ---------- */
-async function subExportEta() {
+/* نافذة تصدير ETA للفواتير الفرعية: نفس منطق الشاشة الأساسية — التاريخ فاضي افتراضياً + تحذيرات */
+function subEtaSheet() {
+  openSheet(`<div class="sheet-head"><h3>تصدير ETA — فواتير فرعية</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+    <label class="check" id="sub-date-wrap" style="display:flex;align-items:center;gap:8px;margin:4px 0 10px;font-size:13px;font-weight:600">
+      <input type="checkbox" id="sub-date" style="width:20px;height:20px;accent-color:var(--accent)">
+      <span>ضيف تاريخ الفاتورة</span></label>
+    <div id="sub-date-note"></div>
+    <div id="sub-eta-warn"></div>
+    <div class="row sheet-foot" style="flex-wrap:wrap;gap:8px">
+      <button class="btn btn-primary" id="sub-go" style="flex:1 1 45%;min-width:140px">${icon("download")} تصدير الملف</button>
+      <button class="btn" data-close style="flex:0 0 auto;margin-inline-start:auto">إلغاء</button>
+    </div>`, { center: true });
+  const note = () => {
+    const addDate = !!($("#sub-date") && $("#sub-date").checked);
+    const box = $("#sub-date-note");
+    if (box) box.innerHTML = addDate ? "" : `<div class="card" style="border-color:#e6a5a5;background:#fdecec;margin:0 0 10px">
+      <div style="font-weight:800;margin-bottom:4px">تاريخ الإصدار طالع فاضي — ده ملف MiniERP</div>
+      <div class="small">عمود «تاريخ الفاتورة» (AF) مش هيتكتب في أي صف. ده ملف بيتسلّم لأداة بتكمّل تاريخ الإصدار وقت التقديم. لو هترفعه للمنصة على طول، علّم «ضيف تاريخ الفاتورة» وإلا المنصة هترفضه.</div></div>`;
+    return addDate;
+  };
+  $("#sub-date").onchange = note; note();
+  $("#sub-go").onclick = async () => {
+    const b = $("#sub-go"); const lb = b.innerHTML;
+    b.disabled = true; b.textContent = "جارٍ التصدير…";
+    try {
+      const addDate = !!($("#sub-date") && $("#sub-date").checked);
+      const r = await subExportEta({ blankDate: !addDate });
+      const asg = r.assigned || [];
+      openSheet(`<div class="sheet-head"><h3>تم التصدير</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <p class="small muted">الملف اتكوّن.${addDate ? " تاريخ الفاتورة مكتوب." : " تاريخ الفاتورة فاضي (ملف MiniERP)."}</p>
+        ${asg.length ? `<div class="card" style="margin:0 0 8px"><div style="font-weight:800">${asg.length} فاتورة فرعية أخدت رقم من نفس سلسلة التصدير</div><div class="small">${asg.map(a => `<b class="ltr">${esc(a.invoice_no)}</b> → <b class="ltr">${esc(a.serial)}</b>`).join(" • ")}</div></div>` : ""}
+        <div class="row"><button class="btn btn-primary" data-close style="flex:1">تمام</button></div>`, { center: true });
+      render();
+    } catch (e) { toast(e.message || "تعذر التصدير", "err"); b.disabled = false; b.innerHTML = lb; }
+  };
+}
+async function subExportEta(opts) {
   const r = await api("subRows", {});
   const rows = (r && r.rows) || [];
   if (!rows.length) throw new Error("مفيش فواتير فرعية للتصدير");
-  exportXlsx(`ETA-فرعية-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows)), "فواتير", ETA_WIDTHS);
-  return rows.length;
+  exportXlsx(`ETA-فرعية-${todayISO()}.xlsx`, [ETA_HEAD].concat(etaSheetRows(rows, opts)), "فواتير", ETA_WIDTHS);
+  try { await api("etaMarkExported", { ids: [...new Set(rows.map(x => x.invoice_id))], kind: "sub" }); } catch (e) { }
+  return r;
 }
 
 /* وقت مختصر للعرض: 12/12/2026 16:18 */
@@ -6459,9 +6617,10 @@ function subAddForm(onDone, suggestNo, suggestEta) {
     date: todayISO(), invoice_no: "", eta_no: String(suggestEta || ""), customer_name: "", customer_tax_no: "",
     customer_type: "individual", governorate: "", customer_address: "", notes: ""
   };
-  const blank = () => ({ code: "", description: "", qty: 1, price: 0, tax_rate: num(state.settings.default_vat || 14) });
+  const blank = () => ({ code: "", description: "", qty: 1, price: 0, tax_rate: num(state.settings.default_vat || 14), tax_type: "T1" });
   let lines = [blank()];
-  const lineTotal = l => round2(num(l.qty) * num(l.price) * (1 + num(l.tax_rate) / 100));
+  const subRate = l => (String(l.tax_type) === "V003" || String(l.tax_type) === "V004") ? 0 : num(l.tax_rate);
+  const lineTotal = l => round2(num(l.qty) * num(l.price) * (1 + subRate(l) / 100));
 
   function draw() {
     openSheet(`<div class="sheet-head"><h3>فاتورة فرعية جديدة</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
@@ -6500,7 +6659,7 @@ function subAddForm(onDone, suggestNo, suggestEta) {
     const map = { "sb-date": "date", "sb-no": "invoice_no", "sb-eta": "eta_no", "sb-cust": "customer_name", "sb-tax": "customer_tax_no", "sb-type": "customer_type", "sb-gov": "governorate", "sb-addr": "customer_address", "sb-notes": "notes" };
     Object.keys(map).forEach(id => {
       const el = $("#" + id);
-      if (el) el.oninput = el.onchange = () => { form[map[id]] = el.value; };
+      if (el) el.oninput = el.onchange = () => { form[map[id]] = el.value; drawTotals(); };
     });
   }
 
@@ -6518,6 +6677,10 @@ function subAddForm(onDone, suggestNo, suggestEta) {
           <div class="field"><label>الكمية</label><input class="input num" type="number" step="0.01" min="0" data-f="qty" data-i="${i}" value="${num(l.qty)}"></div>
           <div class="field"><label>السعر</label><input class="input num" type="number" step="0.01" min="0" data-f="price" data-i="${i}" value="${num(l.price)}"></div>
           <div class="field"><label>الضريبة %</label><input class="input num" type="number" step="0.01" min="0" data-f="tax_rate" data-i="${i}" value="${num(l.tax_rate)}"></div>
+          <div class="field"><label>نوع الضريبة</label><select class="select" data-f="tax_type" data-i="${i}">
+            <option value="T1" ${String(l.tax_type || "T1") === "T1" ? "selected" : ""}>خاضع</option>
+            <option value="V003" ${String(l.tax_type) === "V003" ? "selected" : ""}>معفى (V003)</option>
+            <option value="V004" ${String(l.tax_type) === "V004" ? "selected" : ""}>غير خاضع (V004)</option></select></div>
         </div>
       </div>
       <div class="line-total"><span class="muted">إجمالي البند (مع الضريبة)</span><span class="num">${money(lineTotal(l))}</span></div>
@@ -6525,7 +6688,7 @@ function subAddForm(onDone, suggestNo, suggestEta) {
     $$("[data-f]", box).forEach(inp => {
       inp.oninput = () => {
         const i = +inp.dataset.i, f = inp.dataset.f;
-        lines[i][f] = f === "code" || f === "description" ? inp.value : num(inp.value);
+        lines[i][f] = (f === "code" || f === "description" || f === "tax_type") ? inp.value : num(inp.value);
         const card = inp.closest(".line-card");
         const t = card && card.querySelector(".line-total .num");
         if (t) t.textContent = money(lineTotal(lines[i]));
@@ -6540,7 +6703,7 @@ function subAddForm(onDone, suggestNo, suggestEta) {
     const box = $("#sb-totals");
     if (!box) return;
     const sub = round2(lines.reduce((s, l) => s + num(l.qty) * num(l.price), 0));
-    const vat = round2(lines.reduce((s, l) => s + num(l.qty) * num(l.price) * num(l.tax_rate) / 100, 0));
+    const vat = round2(lines.reduce((s, l) => s + num(l.qty) * num(l.price) * subRate(l) / 100, 0));
     box.innerHTML = `<div class="row" style="justify-content:space-between"><span class="muted small">قبل الضريبة</span><span class="num">${money(sub)}</span></div>
       <div class="row" style="justify-content:space-between"><span class="muted small">الضريبة</span><span class="num">${money(vat)}</span></div>
       <div class="row" style="justify-content:space-between"><strong>الإجمالي</strong><strong class="num">${money(round2(sub + vat))}</strong></div>`;
@@ -6720,15 +6883,7 @@ VIEWS.subsidiary = async function (view) {
       toast(err.message || "تعذر الاستيراد", "err");
     }
   };
-  $("#sub-eta").onclick = async () => {
-    const b = $("#sub-eta"); const lb = b.innerHTML;
-    b.disabled = true; b.textContent = "جارٍ التصدير…";
-    try {
-      const n = await subExportEta();
-      toast(`اتصدّر ${n} سطر في ملف ETA — ورقة «فواتير» بنفس أعمدة المنصة`, "ok");
-    } catch (e) { toast(e.message || "تعذر التصدير", "err"); }
-    finally { b.disabled = false; b.innerHTML = lb; }
-  };
+  $("#sub-eta").onclick = () => subEtaSheet();
 
   await reload();
 };
