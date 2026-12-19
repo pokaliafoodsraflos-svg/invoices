@@ -329,13 +329,13 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .m-line .ml-top{display:flex;gap:8px;align-items:flex-start}
 .m-line .ml-no{width:22px;height:22px;border-radius:7px;background:var(--accent-soft);color:var(--accent-dark);
   display:grid;place-items:center;font-size:11.5px;font-weight:800;flex:0 0 auto;margin-top:1px}
-.m-line .ml-name{flex:1;min-width:0;font-weight:700;font-size:13.5px;line-height:1.4;overflow-wrap:anywhere}
-.m-line .ml-total{flex:0 0 auto;font-weight:800;font-size:13.5px;white-space:nowrap;direction:ltr;
+.m-line .ml-name{flex:1;min-width:0;font-weight:700;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.m-line .ml-total{flex:0 0 auto;font-weight:800;font-size:15px;white-space:nowrap;direction:ltr;
   font-variant-numeric:tabular-nums}
-.m-line .ml-sub{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:5px 0 7px}
+.m-line .ml-sub{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:5px 0 7px}
 .m-line .ml-calc{display:flex;gap:6px;border-top:1px dashed var(--line);padding-top:7px}
-.m-line .ml-calc > div{flex:1 1 0;min-width:0;text-align:center;font-size:10.5px;color:var(--muted);line-height:1.35}
-.m-line .ml-calc b{display:block;font-size:12.5px;color:var(--ink);font-weight:800;
+.m-line .ml-calc > div{flex:1 1 0;min-width:0;text-align:center;font-size:11.5px;color:var(--muted);line-height:1.35}
+.m-line .ml-calc b{display:block;font-size:14px;color:var(--ink);font-weight:800;
   font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-totals{background:#f7faf8;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
 .m-totals .tr{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;padding:4px 0}
@@ -395,31 +395,41 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .quote-sum .qs-row.grand{font-size:18px;font-weight:800;border-top:1px solid var(--line);padding-top:8px;margin-top:4px;color:var(--accent-dark)}
 @media(min-width:640px){.quote-edit{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(120px,.8fr);align-items:end}.quote-edit .qe-total{grid-column:auto}.quote-edit .qe-tax{grid-column:1/-1}}
 .qdoc{min-width:0}
-.qdoc table{table-layout:fixed}
+.qdoc table{table-layout:fixed;font-size:13px}
 .qdoc .doc-totals table{table-layout:auto;width:auto;min-width:280px}
 .qdoc .doc-totals td:first-child{white-space:nowrap}
 .qdoc .doc-totals td:last-child{width:120px}
+.qdoc .doc-meta{font-size:13px}
+.qdoc .doc-foot{font-size:11.5px}
+.qdoc .doc-head .co{font-size:16px}
+.qdoc .doc-title .t1{font-size:18px}
+.qdoc .tiny{font-size:11.5px}
+/* الاسم بالعربي تحت اسم الصنف */
+.q-name-ar{display:block;font-size:12.5px;color:#333;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
 .qdoc th,.qdoc td{padding:8px 6px}
-.qdoc th{font-size:10.5px;padding:6px 4px}
+.qdoc th{font-size:12px;padding:6px 4px}
 .qdoc th:nth-child(1),.qdoc td:nth-child(1){width:24px}
-.qdoc th:nth-child(2),.qdoc td:nth-child(2){width:146px;text-align:center}
+.qdoc th:nth-child(2),.qdoc td:nth-child(2){width:100px;text-align:center}
 .qdoc th:nth-child(6),.qdoc td:nth-child(6){width:44px}
-.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:68px}
-.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:72px}
-.qdoc th:nth-child(9),.qdoc td:nth-child(9){width:70px}
+.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:72px}
+.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:80px}
+.qdoc th:nth-child(9),.qdoc td:nth-child(9){width:76px}
+.qdoc th:nth-child(4),.qdoc td:nth-child(4){width:84px}
+.qdoc th:nth-child(5),.qdoc td:nth-child(5){width:52px}
 .qdoc .q-pic .q-thumb{margin-inline-end:0}
-.qdoc-page{font-size:10px;color:#666;text-align:center;margin-top:10px}
+.qdoc-page{font-size:11px;color:#666;text-align:center;margin-top:10px}
 /* وقت تجهيز الـPDF: html2canvas بيرسم الحروف واحد واحد لو فيه letter-spacing، فالعربي يتقطع */
 .pdf-render .qdoc *{letter-spacing:normal !important}
 .quote-edit .qe-incl{grid-column:1/-1;margin-top:-2px}
 .quote-edit .qe-incl b{color:var(--ink)}
-.qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
-@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:96px;height:96px;margin-inline-end:5px;border-radius:8px}}
+.qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px;white-space:pre-wrap}
+@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:64px;height:64px;margin-inline-end:5px;border-radius:8px}}
 /* صورة الصنف في جدول عرض السعر: كبيرة وواضحة جنب الاسم، ولو مفيش صورة مفيش أي أثر */
-.q-thumb{width:132px;height:132px;object-fit:cover;border-radius:10px;vertical-align:middle;margin-inline-end:8px;flex:0 0 auto;border:1px solid var(--line)}
-.m-line .q-thumb{width:192px;height:192px;border-radius:12px}
+.q-thumb{width:88px;height:88px;object-fit:cover;border-radius:10px;vertical-align:middle;margin-inline-end:8px;flex:0 0 auto;border:1px solid var(--line)}
+.m-line .q-thumb{width:128px;height:128px;border-radius:12px}
 .ml-pic{display:flex;padding:10px 12px 2px}
-@media print{#print-area .q-thumb,.qdoc .q-thumb{width:132px !important;height:132px !important;border-radius:8px}}
+.m-line .ml-name .q-name-ar{font-size:13px}
+@media print{#print-area .q-thumb,.qdoc .q-thumb{width:88px !important;height:88px !important;border-radius:8px}}
 .qdoc th{white-space:normal}
 @media(max-width:639px){#q-prev .qdoc-screen{display:none}}
 
@@ -2052,7 +2062,7 @@ const Mock = {
           file_name: src.file_name || "", fingerprint: src.fingerprint || "",
           created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
         const rows = lines.map((l, i) => ({ id: head.id + "-" + (i + 1), quote_id: head.id, serial: head.serial,
-          product_id: l.id, code: l.code, name: l.name, unit: l.unit, qty: l.qty, price: l.price, rate: l.rate,
+          product_id: l.id, code: l.code, name: l.name, name_ar: l.name_ar || "", unit: l.unit, qty: l.qty, price: l.price, rate: l.rate,
           net: round2(num(l.net)), vat: round2(num(l.vat)), total: round2(num(l.net) + num(l.vat)),
           image_url: l.image_url || "", line_no: i + 1 }));
         db.quotes.push(head);
@@ -4608,7 +4618,10 @@ function quoteCalc_(q) {
     const grossUnit = missing ? null : (q.vatIncluded ? price : price * (1 + r / 100));
     const net = round2(qty * netUnit);
     const vat = round2(net * r / 100);
-    return { id: l.id, name: snap && l.name != null ? String(l.name) : (p.name || ""), code: snap && l.code != null ? String(l.code) : (p.code || ""),
+    // الاسم بالعربي: سطر محفوظ = اللي اتصدّر بالظبط (ومفيش اختراع لو مش موجود)، سطر حالي = اللي اتكتب في العرض أو اسم الصنف العربي
+    const nameAr = snap ? (l.nameAr == null ? "" : String(l.nameAr))
+      : (l.nameAr == null ? String(p.name_ar || "") : String(l.nameAr));
+    return { id: l.id, name: snap && l.name != null ? String(l.name) : (p.name || ""), nameAr: nameAr, code: snap && l.code != null ? String(l.code) : (p.code || ""),
       unit: snap && l.unit != null ? String(l.unit) : (p.unit_code || ""),
       image: snap && l.image != null ? String(l.image) : String(p.image_url || ""), qty: qty, price: price, rate: rate, missing: missing,
       netUnit: round2(netUnit), grossUnit: grossUnit === null ? null : round2(grossUnit), net: net, vat: vat, total: round2(net + vat) };
@@ -4638,11 +4651,10 @@ function quoteDocHtml(q, opt) {
     </div>
     <table>
       <thead><tr><th>#</th><th class="q-pic">الصورة</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>قبل الضريبة</th><th>شامل الضريبة</th><th>الإجمالي</th></tr></thead>
-      <tbody>${lines.map((l, i) => `<tr><td>${off + i + 1}</td><td class="q-pic">${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}</td><td>${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
+      <tbody>${lines.map((l, i) => `<tr><td>${off + i + 1}</td><td class="q-pic">${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}</td><td>${esc(l.name)}${q.showAr && l.nameAr ? `<span class="q-name-ar">${esc(l.nameAr)}</span>` : ""}</td><td class="ltr q-code">${esc(l.code)}</td>
         <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.netUnit)}</td>
         <td class="num">${l.missing ? "—" : money(l.grossUnit)}</td><td class="num"><strong>${money(l.net)}</strong></td></tr>`).join("")}</tbody>
     </table>
-    <p class="tiny" style="margin-top:10px">الأسعار ${q.vatIncluded ? "شاملة ضريبة القيمة المضافة" : "غير شاملة ضريبة القيمة المضافة"} — عرض سعر، من غير ملخص إجماليات.</p>
     ${q.notes ? `<div class="qdoc-notes">${esc(q.notes)}</div>` : ""}
     ${opt.page && opt.pages > 1 ? `<div class="qdoc-page">صفحة ${opt.page} من ${opt.pages}</div>` : ""}
     <div class="doc-foot"><span>عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</span><span>${esc(s.phone || "")}</span></div>
@@ -4665,7 +4677,7 @@ function quoteMobHtml(q) {
     <div class="m-lines">${t.lines.map((l, i) => `<div class="m-line">
       ${l.image ? `<div class="ml-pic"><img class="q-thumb" src="${esc(l.image)}" alt=""></div>` : ""}
       <div class="ml-top"><span class="ml-no">${i + 1}</span>
-        <div class="ml-name">${esc(l.name)}</div>
+        <div class="ml-name">${esc(l.name)}${q.showAr && l.nameAr ? `<span class="q-name-ar">${esc(l.nameAr)}</span>` : ""}</div>
         <div class="ml-total">${money(l.net)}</div></div>
       <div class="ml-sub"><span class="ltr">${esc(l.code || "")}</span><span>${esc(l.unit || "")}</span></div>
       <div class="ml-calc">
@@ -4673,7 +4685,7 @@ function quoteMobHtml(q) {
         <div>قبل الضريبة<b>${money(l.netUnit)}</b></div>
         <div>شامل الضريبة<b>${l.missing ? "—" : money(l.grossUnit)}</b></div>
       </div></div>`).join("")}</div>
-    <p class="tiny muted center" style="margin:0 0 10px">الأسعار ${q.vatIncluded ? "شاملة" : "غير شاملة"} ضريبة القيمة المضافة${q.notes ? " • " + esc(q.notes) : ""}</p>
+    ${q.notes ? `<p class="tiny muted center" style="margin:0 0 10px">${esc(q.notes)}</p>` : ""}
     <p class="tiny muted center" style="margin:0">عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</p>
   </div>`;
 }
@@ -4866,11 +4878,12 @@ VIEWS.quote = async function (view) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(saved.date || "")) ? saved.date : todayISO(),
     notes: String(saved.notes || ""),
     vatIncluded: saved.vatIncluded === true,
+    showAr: saved.showAr === true,
     quoteId: String(saved.quoteId || ""),
     serial: String(saved.serial || ""),
     lines: (Array.isArray(saved.lines) ? saved.lines : []).filter(l => l && l.id).map(l => Object.assign(
       { id: String(l.id), qty: String(l.qty == null || l.qty === "" ? 1 : l.qty), price: String(l.price == null ? "" : l.price), rate: l.rate == null ? "" : String(l.rate) },
-      l.snap === true ? { snap: true, name: l.name == null ? "" : String(l.name), code: l.code == null ? "" : String(l.code), unit: l.unit == null ? "" : String(l.unit), image: l.image == null ? "" : String(l.image) } : {}))
+      l.snap === true ? { snap: true, name: l.name == null ? "" : String(l.name), nameAr: l.nameAr == null ? "" : String(l.nameAr), code: l.code == null ? "" : String(l.code), unit: l.unit == null ? "" : String(l.unit), image: l.image == null ? "" : String(l.image) } : {}))
   };
   q.lines = q.lines.filter(l => l.snap === true || activeProducts().some(p => p.id === l.id));
   let term = "";
@@ -4907,6 +4920,8 @@ VIEWS.quote = async function (view) {
       <div class="card-head"><h3>الإجمالي</h3></div>
       <div class="quote-sum" id="q-sum"></div>
       <label class="check" style="margin-top:10px"><input type="checkbox" id="q-vatinc" ${q.vatIncluded ? "checked" : ""}> الأسعار شاملة ضريبة القيمة المضافة</label>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="q-namear" ${q.showAr ? "checked" : ""}> اعرض اسم الصنف بالعربي تحت الاسم</label>
+      <div class="tiny muted" style="margin-top:4px">الاسم العربي بيتكتب في شاشة الأصناف (أو من خانة «الاسم بالعربي» تحت كل صنف هنا). مفيش ترجمة آلية: اللي مش مكتوب بالعربي بيظهر بالإنجليزي بس.</div>
       <div class="row" style="margin-top:12px">
         <button class="btn btn-ghost" id="q-preview">${icon("file")} معاينة</button>
         <button class="btn btn-primary" id="q-print" style="flex:1">${icon("download")} تنزيل PDF</button>
@@ -4950,11 +4965,12 @@ VIEWS.quote = async function (view) {
       return `<div class="quote-item">
         <label class="quote-pick"><input type="checkbox" class="q-check" data-id="${esc(p.id)}" ${on ? "checked" : ""}>
           <span class="qp-main"><span class="qp-name">${esc(p.name)}</span>
-            <span class="qp-sub"><span class="ltr">${esc(p.code)}</span>${p.unit_code ? `<span>${esc(p.unit_code)}</span>` : ""}</span></span>
+            <span class="qp-sub">${p.name_ar ? `<span>${esc(p.name_ar)}</span>` : ""}<span class="ltr">${esc(p.code)}</span>${p.unit_code ? `<span>${esc(p.unit_code)}</span>` : ""}</span></span>
           <span class="qp-cat num">${money(p.price)}</span></label>
         <div class="quote-edit ${on ? "" : "hidden"}">
           <div class="field"><label>الكمية</label><input class="input num q-qty" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.qty : "1")}"></div>
           <div class="field"><label>سعر الوحدة (ج.م)</label><input class="input num q-price" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(on ? l.price : String(num(p.price)))}"></div>
+          <div class="field" style="grid-column:1/-1"><label>الاسم بالعربي (اختياري)</label><input class="input q-namear-inp" data-id="${esc(p.id)}" value="${esc(on ? (l.nameAr != null ? l.nameAr : String(p.name_ar || "")) : String(p.name_ar || ""))}" placeholder="اكتب ترجمة اسم الصنف بالعربي"><span class="tiny muted">بيظهر تحت الاسم في العرض لو فعّلت الخيار تحت.</span></div>
           ${taxCell(p, l)}
           <div class="qe-total"><span>إجمالي البند قبل الضريبة</span><strong class="num" data-line="${esc(p.id)}">${on ? rowTotal(l, t) : money(0)}</strong></div>
           <div class="qe-incl tiny muted">سعر الوحدة شامل الضريبة: <b class="num" data-incl="${esc(p.id)}">${on ? rowIncl(l, t) : "—"}</b></div>
@@ -4965,6 +4981,7 @@ VIEWS.quote = async function (view) {
     $$(".q-qty", $("#q-list")).forEach(inp => { inp.addEventListener("input", () => setLine(inp.dataset.id, "qty", inp.value)); });
     $$(".q-price", $("#q-list")).forEach(inp => { inp.addEventListener("input", () => setLine(inp.dataset.id, "price", inp.value)); });
     $$(".q-rate", $("#q-list")).forEach(sel => { sel.addEventListener("change", () => setLine(sel.dataset.id, "rate", sel.value)); });
+    $$(".q-namear-inp", $("#q-list")).forEach(inp => { inp.addEventListener("input", () => setLine(inp.dataset.id, "nameAr", inp.value)); });
     paint();
   }
 
@@ -4997,6 +5014,7 @@ VIEWS.quote = async function (view) {
   $("#q-date").addEventListener("change", e => { q.date = e.target.value || todayISO(); persist(); paint(); });
   $("#q-notes").addEventListener("input", e => { q.notes = e.target.value; persist(); });
   $("#q-vatinc").addEventListener("change", e => { q.vatIncluded = e.target.checked; persist(); paint(); });
+  $("#q-namear").addEventListener("change", e => { q.showAr = e.target.checked; persist(); paint(); });
   $("#q-search").addEventListener("input", debounce(e => { term = e.target.value.trim().toLowerCase(); renderList(); }, 180));
   /* اسم ملف الـPDF: عرض-سعر-الرقم-اسم-الشركة-التاريخ (من غير مسافات عشان مايتلخبطش وقت الحفظ) */
   const quoteFileName_ = () => {
@@ -5007,8 +5025,8 @@ VIEWS.quote = async function (view) {
   };
   /* بصمة العرض: نفس التفاصيل = نفس السجل، وأي تغيير = سجل جديد والقديم يفضل زي ما اتصدّر */
   const quoteFingerprint_ = () => JSON.stringify({
-    c: String(q.company || "").trim(), d: q.date, v: q.vatIncluded === true,
-    l: quoteCalc_(q).lines.map(l => [l.id, String(l.qty), String(l.price), String(l.rate)])
+    c: String(q.company || "").trim(), d: q.date, v: q.vatIncluded === true, a: q.showAr === true,
+    l: quoteCalc_(q).lines.map(l => [l.id, String(l.qty), String(l.price), String(l.rate), String(l.nameAr || "")])
   });
   $("#q-print").onclick = async () => {
     if (!ready()) return;
@@ -5024,7 +5042,7 @@ VIEWS.quote = async function (view) {
         const r = await api("saveQuote", { quote: {
           id: q.quoteId || "", fingerprint: quoteFingerprint_(), date: q.date, company: q.company.trim(),
           notes: q.notes, vat_included: q.vatIncluded === true, file_name: quoteFileName_() + ".pdf",
-          lines: t.lines.map(l => ({ id: l.id, code: l.code, name: l.name, unit: l.unit,
+          lines: t.lines.map(l => ({ id: l.id, code: l.code, name: l.name, name_ar: l.nameAr || "", unit: l.unit,
             qty: l.qty, price: l.price, rate: l.rate, net: l.net, vat: l.vat, image_url: l.image }))
         } });
         rec = r.quote; q.quoteId = rec.id; q.serial = rec.serial || "";
@@ -5063,7 +5081,8 @@ VIEWS.quote = async function (view) {
         q.company = r.quote.company || ""; q.date = r.quote.date || q.date;
         q.notes = r.quote.notes || ""; q.vatIncluded = String(r.quote.vat_included) === "1";
         q.lines = (r.lines || []).filter(l => l.product_id).map(l => ({ snap: true, id: String(l.product_id), qty: String(l.qty), price: String(l.price),
-          rate: l.rate === "" || l.rate == null ? "" : String(l.rate), name: l.name || "", code: l.code || "", unit: l.unit || "", image: l.image_url || "" }));
+          rate: l.rate === "" || l.rate == null ? "" : String(l.rate), name: l.name || "", nameAr: l.name_ar == null ? "" : String(l.name_ar),
+          code: l.code || "", unit: l.unit || "", image: l.image_url || "" }));
         quoteStore_(q); closeOverlay(); VIEWS.quote(view);
         toast("اتفتح العرض " + (r.quote.serial || ""), "ok");
       } catch (e) { toast(e.message || "تعذر فتح العرض", "err"); }
@@ -5072,7 +5091,7 @@ VIEWS.quote = async function (view) {
   $("#q-clear").onclick = async () => {
     const ok = await confirmDlg({ title: "مسح العرض", message: "هيتشال اسم الشركة والأصناف والملاحظات من عرض السعر الحالي. الفواتير والمخزون مش هيتأثروا.", okText: "مسح", danger: true });
     if (!ok) return;
-    q.company = ""; q.notes = ""; q.date = todayISO(); q.vatIncluded = false; q.lines = []; q.quoteId = ""; q.serial = "";
+    q.company = ""; q.notes = ""; q.date = todayISO(); q.vatIncluded = false; q.showAr = false; q.lines = []; q.quoteId = ""; q.serial = "";
     quoteStore_(q); VIEWS.quote(view);
   };
   renderList();
@@ -5131,15 +5150,16 @@ VIEWS.products = async function (view) {
       <div class="tiny muted">الأصناف دي مش هتتصدّر للمنصة لحد ما تكتب كودها. ${miss.length <= 8 ? miss.map(p => esc(p.name)).join(" • ") : "استخدم تصدير الأصناف واملأ العمود في Excel."}</div></div>` : "";
   }
   $("#exp-prod").onclick = () => {
-    const cols = ["الكود", "الاسم", "الباركود", "كود الصنف في ETA", "الوحدة", "السعر", "التكلفة", "نسبة الضريبة", "نوع الضريبة", "المخزون", "الحد الأدنى"];
-    const rows = [cols].concat(activeProducts().map(p => [p.code || "", p.name || "", p.barcode || "", p.tax_code || "", p.unit_code || "", num(p.price), num(p.cost), num(p.vat_rate), String(p.tax_type || ""), num(p.stock), num(p.min_stock)]));
-    exportXlsx(`أصناف-${todayISO()}.xlsx`, rows, "الأصناف", [14, 30, 18, 20, 10, 10, 10, 12, 14, 10, 12]);
+    const cols = ["الكود", "الاسم", "الاسم بالعربي", "الباركود", "كود الصنف في ETA", "الوحدة", "السعر", "التكلفة", "نسبة الضريبة", "نوع الضريبة", "المخزون", "الحد الأدنى"];
+    const rows = [cols].concat(activeProducts().map(p => [p.code || "", p.name || "", p.name_ar || "", p.barcode || "", p.tax_code || "", p.unit_code || "", num(p.price), num(p.cost), num(p.vat_rate), String(p.tax_type || ""), num(p.stock), num(p.min_stock)]));
+    exportXlsx(`أصناف-${todayISO()}.xlsx`, rows, "الأصناف", [14, 30, 30, 18, 20, 10, 10, 10, 12, 14, 10, 12]);
   };
   function editProduct(id) {
     const p = state.products.find(x => x.id === id) || { active: "1", unit_code: "EA", vat_rate: num(state.settings.default_vat || 14), stock: 0, min_stock: 0, price: 0, cost: 0 };
     openSheet(`<div class="sheet-head"><h3>${id ? "تعديل صنف" : "صنف جديد"}</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
       <div class="grid cols-2">
         <div class="field" style="grid-column:1/-1"><label>اسم الصنف *</label><input class="input" id="pr-name" value="${esc(p.name || "")}"></div>
+        <div class="field" style="grid-column:1/-1"><label>الاسم بالعربي (اختياري)</label><input class="input" id="pr-namear" value="${esc(p.name_ar || "")}" placeholder="مثال: لاتيه ماتشا ١١٠ جم"><span class="tiny muted">بيظهر تحت الاسم في عرض السعر لما تفعّل «اعرض اسم الصنف بالعربي».</span></div>
         <div class="field"><label>الكود *</label><input class="input ltr" id="pr-code" value="${esc(p.code || "")}"></div>
         <div class="field"><label>الباركود</label><input class="input ltr" id="pr-barcode" value="${esc(p.barcode || "")}"></div>
         <div class="field"><label>كود الصنف في ETA</label><input class="input ltr" id="pr-taxcode" value="${esc(p.tax_code || "")}" placeholder="مثال: EG-123456789-1"><span class="tiny muted">ده اللي بيطلع في عمود «كود الصنف» في ملف المنصة — مش الباركود.</span></div>
@@ -5221,7 +5241,7 @@ VIEWS.products = async function (view) {
       if (imgBusy) return toast("استنى رفع الصورة يخلص الأول", "err");
       const imgNow = driveImageUrl_(imgInput ? imgInput.value : "");
       const payload = { product: Object.assign({}, p, {
-        name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
+        name: $("#pr-name").value.trim(), name_ar: $("#pr-namear").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
         tax_code: $("#pr-taxcode").value.trim(),
         unit_code: $("#pr-unit").value.trim() || "EA",
         vat_rate: (String($("#pr-taxtype").value) === "V009" ? num($("#pr-vat").value) : 0),
