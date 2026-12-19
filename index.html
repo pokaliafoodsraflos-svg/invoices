@@ -2543,6 +2543,20 @@ const invoiceById = id => state.invoices.find(i => i.id === id) || null;
 const activeCustomers = () => state.customers.filter(c => c.active !== "0");
 const activeProducts = () => state.products.filter(p => p.active !== "0");
 
+/* لينك صورة الصنف: بيقبل أي شكل من أشكال لينكات درايف ويحوّله للشكل اللي بيعرض صورة فعلاً.
+   /file/d/ID/view و open?id= و uc?...id= كلها صفحات HTML، مش صور، فالجدول كان بيفضل فاضي. */
+function driveImageUrl_(u) {
+  const s = String(u == null ? "" : u).trim();
+  if (!s) return "";
+  if (/^data:image\//i.test(s)) return s;
+  let host = "";
+  try { host = new URL(s).hostname.toLowerCase(); } catch (e) { return s; }
+  if (!/(^|\.)(drive\.google\.com|docs\.google\.com|googleusercontent\.com)$/.test(host)) return s;
+  const m = s.match(/\/file\/d\/([A-Za-z0-9_-]{20,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{20,})/) || s.match(/\/d\/([A-Za-z0-9_-]{20,})/);
+  if (!m) return s;
+  return "https://drive.google.com/thumbnail?id=" + m[1] + "&sz=w400";
+}
+
 function statusBadge(s) { return `<span class="badge ${STATUS_CLASS[s] || "mute"}">${STATUS_LABEL[s] || s}</span>`; }
 function docBadge(t) { return t === "credit_note" ? `<span class="badge info">إشعار دائن</span>` : t === "debit_note" ? `<span class="badge warn">إشعار مدين</span>` : ""; }
 
@@ -4848,37 +4862,68 @@ VIEWS.products = async function (view) {
       </div>
       <div class="row" style="margin-top:14px"><button class="btn btn-primary" id="pr-save" style="flex:1">حفظ</button>
       ${id ? `<a class="btn btn-ghost" data-close href="#/recipe?product=${encodeURIComponent(id)}">${icon('book')} ريسيبي</a>` : ''}</div>`);
+    const imgInitial = String(p.image_url || "");   // الصورة المحفوظة وقت فتح الشاشة
+    let imgBusy = false;                            // فيه صورة بتترفع دلوقتي؟
+    const saveBtn = $("#pr-save");
+    const setImgBusy = on => {
+      imgBusy = on;
+      if (!saveBtn) return;
+      saveBtn.disabled = on;
+      saveBtn.style.opacity = on ? ".55" : "";
+      saveBtn.textContent = on ? "بيترفع… استنى" : "حفظ";
+    };
     const setImg = url => {
       const inp = $("#pr-image"), prev = $("#pr-img-prev");
       if (inp) inp.value = url || "";
       if (prev) { if (url) { prev.src = url; prev.style.display = ""; } else { prev.removeAttribute("src"); prev.style.display = "none"; } }
     };
+    const imgInput = $("#pr-image");
+    const previewImg = url => {
+      const prev = $("#pr-img-prev");
+      if (!prev) return;
+      if (url) { prev.src = url; prev.style.display = ""; } else { prev.removeAttribute("src"); prev.style.display = "none"; }
+    };
     const fi = $("#pr-img-file");
     if (fi) fi.onchange = async () => {
       const f = fi.files && fi.files[0];
       if (!f) return;
+      if (imgBusy) { fi.value = ""; return; }
+      setImgBusy(true);
       try {
         toast("بنرفع الصورة…", "");
         const data = await downscaleImage_(f, 900);
         const r = await api("uploadProductImage", { name: (p.code || p.name || "item"), data: data.base64, mime: data.mime });
-        setImg(r.url);
-        toast("الصورة اترفعت", "ok");
+        setImg(String(r.url || ""));
+        toast("الصورة اترفعت — دوس حفظ", "ok");
       } catch (e) { toast(e.message || "تعذر رفع الصورة", "err"); }
-      finally { fi.value = ""; }
+      finally { fi.value = ""; setImgBusy(false); }
     };
-    if ($("#pr-image")) $("#pr-image").oninput = () => setImg($("#pr-image").value.trim());
+    if (imgInput) {
+      imgInput.oninput = () => previewImg(driveImageUrl_(imgInput.value));
+      imgInput.onchange = () => {
+        const fixed = driveImageUrl_(imgInput.value);
+        if (fixed !== String(imgInput.value || "").trim()) {
+          setImg(fixed);
+          if (fixed) toast("ظبطت لينك الصورة عشان تظهر في العرض", "ok");
+        }
+      };
+    }
     if ($("#pr-img-clear")) $("#pr-img-clear").onclick = () => setImg("");
     $("#pr-save").onclick = async () => {
+      if (imgBusy) return toast("استنى رفع الصورة يخلص الأول", "err");
+      const imgNow = driveImageUrl_(imgInput ? imgInput.value : "");
       const payload = { product: Object.assign({}, p, {
         name: $("#pr-name").value.trim(), code: $("#pr-code").value.trim(), barcode: $("#pr-barcode").value.trim(),
         tax_code: $("#pr-taxcode").value.trim(),
-        image_url: ($("#pr-image") ? $("#pr-image").value.trim() : ""),
         unit_code: $("#pr-unit").value.trim() || "EA",
         vat_rate: (String($("#pr-taxtype").value) === "V009" ? num($("#pr-vat").value) : 0),
         tax_type: String($("#pr-taxtype").value),
         price: num($("#pr-price").value), cost: num($("#pr-cost").value),
         min_stock: num($("#pr-min").value), active: p.active || "1"
       }) };
+      // لو الخانة زي ما هي، منبعتش image_url خالص عشان ما نمسحش صورة محفوظة من جهاز تاني
+      if (imgNow !== imgInitial) payload.product.image_url = imgNow;
+      else delete payload.product.image_url;
       delete payload.product.stock;
       const newStock=num($('#pr-stock').value);
       if(!id||newStock!==num(p.stock)){payload.product.stock=newStock;if(id)payload.product.stock_expected=num(p.stock);}
