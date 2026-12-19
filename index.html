@@ -402,11 +402,11 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .qdoc th,.qdoc td{padding:8px 6px}
 .qdoc th{font-size:10.5px;padding:6px 4px}
 .qdoc th:nth-child(1),.qdoc td:nth-child(1){width:24px}
-.qdoc th:nth-child(2),.qdoc td:nth-child(2){width:58px;text-align:center}
+.qdoc th:nth-child(2),.qdoc td:nth-child(2){width:146px;text-align:center}
 .qdoc th:nth-child(6),.qdoc td:nth-child(6){width:44px}
-.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:74px}
-.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:82px}
-.qdoc th:nth-child(9),.qdoc td:nth-child(9){width:76px}
+.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:68px}
+.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:72px}
+.qdoc th:nth-child(9),.qdoc td:nth-child(9){width:70px}
 .qdoc .q-pic .q-thumb{margin-inline-end:0}
 .qdoc-page{font-size:10px;color:#666;text-align:center;margin-top:10px}
 /* وقت تجهيز الـPDF: html2canvas بيرسم الحروف واحد واحد لو فيه letter-spacing، فالعربي يتقطع */
@@ -414,11 +414,12 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .quote-edit .qe-incl{grid-column:1/-1;margin-top:-2px}
 .quote-edit .qe-incl b{color:var(--ink)}
 .qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
-@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:32px;height:32px;margin-inline-end:5px;border-radius:5px}}
-/* صورة الصنف في جدول عرض السعر: واضحة جنب الاسم، ولو مفيش صورة مفيش أي أثر */
-.q-thumb{width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-inline-end:8px;flex:0 0 auto;border:1px solid var(--line)}
-.m-line .q-thumb{width:64px;height:64px;margin-inline-end:10px;align-self:center;border-radius:10px}
-@media print{#print-area .q-thumb,.qdoc .q-thumb{width:38px !important;height:38px !important;border-radius:6px}}
+@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:96px;height:96px;margin-inline-end:5px;border-radius:8px}}
+/* صورة الصنف في جدول عرض السعر: كبيرة وواضحة جنب الاسم، ولو مفيش صورة مفيش أي أثر */
+.q-thumb{width:132px;height:132px;object-fit:cover;border-radius:10px;vertical-align:middle;margin-inline-end:8px;flex:0 0 auto;border:1px solid var(--line)}
+.m-line .q-thumb{width:192px;height:192px;border-radius:12px}
+.ml-pic{display:flex;padding:10px 12px 2px}
+@media print{#print-area .q-thumb,.qdoc .q-thumb{width:132px !important;height:132px !important;border-radius:8px}}
 .qdoc th{white-space:normal}
 @media(max-width:639px){#q-prev .qdoc-screen{display:none}}
 
@@ -4662,8 +4663,8 @@ function quoteMobHtml(q) {
       </div>
     </div>
     <div class="m-lines">${t.lines.map((l, i) => `<div class="m-line">
+      ${l.image ? `<div class="ml-pic"><img class="q-thumb" src="${esc(l.image)}" alt=""></div>` : ""}
       <div class="ml-top"><span class="ml-no">${i + 1}</span>
-        ${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}
         <div class="ml-name">${esc(l.name)}</div>
         <div class="ml-total">${money(l.net)}</div></div>
       <div class="ml-sub"><span class="ltr">${esc(l.code || "")}</span><span>${esc(l.unit || "")}</span></div>
@@ -4732,7 +4733,7 @@ async function quoteLineImages_(lines) {
     let url = "";
     if (/^data:image\//i.test(src)) url = src;
     else { const id = quoteDriveId_(src); if (id && byId[id]) url = byId[id]; }
-    out.push(url ? await squareThumb_(url, 220) : "");
+    out.push(url ? await squareThumb_(url, 420) : "");
   }
   return out;
 }
