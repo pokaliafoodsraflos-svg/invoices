@@ -402,18 +402,23 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .qdoc th,.qdoc td{padding:8px 6px}
 .qdoc th{font-size:10.5px;padding:6px 4px}
 .qdoc th:nth-child(1),.qdoc td:nth-child(1){width:24px}
-.qdoc th:nth-child(5),.qdoc td:nth-child(5){width:44px}
-.qdoc th:nth-child(6),.qdoc td:nth-child(6){width:74px}
-.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:82px}
-.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:76px}
+.qdoc th:nth-child(2),.qdoc td:nth-child(2){width:58px;text-align:center}
+.qdoc th:nth-child(6),.qdoc td:nth-child(6){width:44px}
+.qdoc th:nth-child(7),.qdoc td:nth-child(7){width:74px}
+.qdoc th:nth-child(8),.qdoc td:nth-child(8){width:82px}
+.qdoc th:nth-child(9),.qdoc td:nth-child(9){width:76px}
+.qdoc .q-pic .q-thumb{margin-inline-end:0}
+.qdoc-page{font-size:10px;color:#666;text-align:center;margin-top:10px}
+/* وقت تجهيز الـPDF: html2canvas بيرسم الحروف واحد واحد لو فيه letter-spacing، فالعربي يتقطع */
+.pdf-render .qdoc *{letter-spacing:normal !important}
 .quote-edit .qe-incl{grid-column:1/-1;margin-top:-2px}
 .quote-edit .qe-incl b{color:var(--ink)}
 .qdoc-notes{margin-top:10px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap}
-@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:16px;height:16px;margin-inline-end:3px;border-radius:3px}}
-/* صورة الصنف في جدول عرض السعر: مصغّر صغير جنب الاسم، ولو مفيش صورة مفيش أي أثر */
-.q-thumb{width:22px;height:22px;object-fit:cover;border-radius:5px;vertical-align:middle;margin-inline-end:6px;flex:0 0 auto}
-.m-line .q-thumb{width:30px;height:30px;margin-inline-end:8px;align-self:center}
-@media print{.q-thumb{width:20px;height:20px}}
+@media(max-width:560px){.qdoc .q-code,.qdoc .q-unit{display:none}.qdoc th,.qdoc td{padding:7px 5px}.qdoc .q-thumb{width:32px;height:32px;margin-inline-end:5px;border-radius:5px}}
+/* صورة الصنف في جدول عرض السعر: واضحة جنب الاسم، ولو مفيش صورة مفيش أي أثر */
+.q-thumb{width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-inline-end:8px;flex:0 0 auto;border:1px solid var(--line)}
+.m-line .q-thumb{width:64px;height:64px;margin-inline-end:10px;align-self:center;border-radius:10px}
+@media print{#print-area .q-thumb,.qdoc .q-thumb{width:38px !important;height:38px !important;border-radius:6px}}
 .qdoc th{white-space:normal}
 @media(max-width:639px){#q-prev .qdoc-screen{display:none}}
 
@@ -2026,6 +2031,43 @@ const Mock = {
         const data = String(p.data || "").replace(/^data:[^,]*,/, "");
         if (!data) err("مفيش صورة مرفوعة");
         return ok({ url: "data:" + (p.mime || "image/jpeg") + ";base64," + data, file_id: "demo", view_url: "" });
+      }
+      case "saveQuote": {
+        const src = p.quote || {};
+        if (!String(src.company || "").trim()) err("اسم الشركة مطلوب عشان العرض يتسجل");
+        const lines = (src.lines || []).filter(l => l && l.name);
+        if (!lines.length) err("مفيش أصناف في العرض");
+        db.quotes = db.quotes || []; db.quoteLines = db.quoteLines || [];
+        const cur = src.id ? db.quotes.find(x => x.id === src.id) : null;
+        if (cur && src.fingerprint && cur.fingerprint === src.fingerprint) {
+          return ok({ quote: cur, lines: (db.quoteLines || []).filter(x => x.quote_id === cur.id), reused: true });
+        }
+        const serial = "Q-" + String(db.quotes.length + 1).padStart(5, "0");
+        const head = { id: serial, serial: serial, date: src.date, company: src.company, notes: src.notes || "",
+          vat_included: src.vat_included ? "1" : "0", items_count: lines.length,
+          subtotal: round2(lines.reduce((a, l) => a + num(l.net), 0)),
+          vat_total: round2(lines.reduce((a, l) => a + num(l.vat), 0)),
+          total: round2(lines.reduce((a, l) => a + num(l.net) + num(l.vat), 0)),
+          file_name: src.file_name || "", fingerprint: src.fingerprint || "",
+          created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        const rows = lines.map((l, i) => ({ id: head.id + "-" + (i + 1), quote_id: head.id, serial: head.serial,
+          product_id: l.id, code: l.code, name: l.name, unit: l.unit, qty: l.qty, price: l.price, rate: l.rate,
+          net: round2(num(l.net)), vat: round2(num(l.vat)), total: round2(num(l.net) + num(l.vat)),
+          image_url: l.image_url || "", line_no: i + 1 }));
+        db.quotes.push(head);
+        db.quoteLines = db.quoteLines.filter(x => x.quote_id !== head.id).concat(rows);
+        this.save();
+        return ok({ quote: head, lines: rows });
+      }
+      case "imageData": return ok({ images: [] });
+      case "listQuotes": {
+        const qs = (db.quotes || []).slice().sort((a, b) => String(a.created_at) < String(b.created_at) ? 1 : String(a.created_at) > String(b.created_at) ? -1 : (String(a.serial) < String(b.serial) ? 1 : -1));
+        return ok({ quotes: qs, count: qs.length });
+      }
+      case "getQuote": {
+        const qq = (db.quotes || []).find(x => x.id === String((p || {}).id));
+        if (!qq) err("العرض مش موجود في السجل");
+        return ok({ quote: qq, lines: (db.quoteLines || []).filter(x => x.quote_id === qq.id) });
       }
       case "subSetup": return ok({ created: [], added: [], setup: { ok: true, missing: [], message: "" } });
       case "subList": {
@@ -4542,10 +4584,12 @@ function quoteLoad_() {
   try { const v = JSON.parse(localStorage.getItem(QUOTE_LS) || "null"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
 }
 function quoteStore_(q) { try { localStorage.setItem(QUOTE_LS, JSON.stringify(q)); } catch (e) {} }
-function quoteRate_(l, p) {
+function quoteRate_(l, p, snap) {
   // معدل الضريبة بييجي من خانة الصنف نفسها (نفس اللي الفاتورة بتستخدمه).
   // لو الخانة فاضية أو مش رقم، ما نفترضش إنه معفى: نرجّع null لحد ما المستخدم يختار.
+  // عرض محفوظ (snap): بناخد نسبته اللي اتصدّرت، مش نسبة الصنف الحالية.
   const pick = v => (v === "" || v === null || v === undefined || isNaN(Number(v))) ? null : Number(v);
+  if (snap) { const kept = pick(l ? l.rate : ""); if (kept !== null) return kept; }
   const fromProduct = pick(p ? p.vat_rate : "");
   if (fromProduct !== null) return fromProduct;
   const fromLine = pick(l ? l.rate : "");
@@ -4554,7 +4598,8 @@ function quoteRate_(l, p) {
 function quoteCalc_(q) {
   const lines = (q.lines || []).map(l => {
     const p = activeProducts().find(x => x.id === l.id) || {};
-    const qty = num(l.qty), price = num(l.price), rate = quoteRate_(l, p);
+    const snap = l.snap === true;   // سطر جاي من عرض محفوظ: نستخدم بياناته زي ما اتصدّرت
+    const qty = num(l.qty), price = num(l.price), rate = quoteRate_(l, p, snap);
     const missing = rate === null;
     const r = missing ? 0 : rate;
     // price هو السعر اللي اتكتب في العرض. لو العرض «شامل الضريبة» فهو سعر شامل، وإلا فهو قبل الضريبة.
@@ -4562,15 +4607,20 @@ function quoteCalc_(q) {
     const grossUnit = missing ? null : (q.vatIncluded ? price : price * (1 + r / 100));
     const net = round2(qty * netUnit);
     const vat = round2(net * r / 100);
-    return { id: l.id, name: p.name || "", code: p.code || "", unit: p.unit_code || "", image: String(p.image_url || ""), qty: qty, price: price, rate: rate, missing: missing,
+    return { id: l.id, name: snap && l.name != null ? String(l.name) : (p.name || ""), code: snap && l.code != null ? String(l.code) : (p.code || ""),
+      unit: snap && l.unit != null ? String(l.unit) : (p.unit_code || ""),
+      image: snap && l.image != null ? String(l.image) : String(p.image_url || ""), qty: qty, price: price, rate: rate, missing: missing,
       netUnit: round2(netUnit), grossUnit: grossUnit === null ? null : round2(grossUnit), net: net, vat: vat, total: round2(net + vat) };
   });
   const subtotal = round2(lines.reduce((a, l) => a + l.net, 0));
   const vat = round2(lines.reduce((a, l) => a + l.vat, 0));
   return { lines: lines, subtotal: subtotal, vat: vat, total: round2(subtotal + vat), missing: lines.filter(l => l.missing).length };
 }
-function quoteDocHtml(q) {
+function quoteDocHtml(q, opt) {
+  opt = opt || {};
   const s = state.settings || {}, t = quoteCalc_(q);
+  const lines = opt.lines || t.lines;
+  const off = opt.offset || 0;
   return `<div class="doc qdoc">
     <div class="doc-head">
       <div class="co"><img class="doc-logo" src="${LOGO}" alt="">${esc(s.company_name || "بوكاليا فودز")}
@@ -4578,20 +4628,22 @@ function quoteDocHtml(q) {
         <small>${esc(s.address || "")}${s.phone ? " • ت: " + esc(s.phone) : ""}</small>
       </div>
       <div class="doc-title"><div class="t1">عرض سعر</div><div class="t2">QUOTATION</div>
-        <div class="tiny" style="margin-top:4px">${fmtDate(q.date)}</div></div>
+        <div class="tiny" style="margin-top:4px">${fmtDate(q.date)}</div>
+        ${q.serial ? `<div class="tiny">رقم العرض: <span class="ltr">${esc(q.serial)}</span></div>` : ""}</div>
     </div>
     <div class="doc-meta">
       <div><span>السيد / Company</span><strong>${esc(q.company || "—")}</strong></div>
       <div><span>التاريخ / Date</span><strong>${fmtDate(q.date)}</strong></div>
     </div>
     <table>
-      <thead><tr><th>#</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>قبل الضريبة</th><th>شامل الضريبة</th><th>الإجمالي</th></tr></thead>
-      <tbody>${t.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
+      <thead><tr><th>#</th><th class="q-pic">الصورة</th><th>الصنف / Item</th><th class="q-code">الكود</th><th class="q-unit">الوحدة</th><th>الكمية</th><th>قبل الضريبة</th><th>شامل الضريبة</th><th>الإجمالي</th></tr></thead>
+      <tbody>${lines.map((l, i) => `<tr><td>${off + i + 1}</td><td class="q-pic">${l.image ? `<img class="q-thumb" src="${esc(l.image)}" alt="">` : ""}</td><td>${esc(l.name)}</td><td class="ltr q-code">${esc(l.code)}</td>
         <td class="q-unit">${esc(l.unit)}</td><td class="num">${qtyFmt(l.qty)}</td><td class="num">${money(l.netUnit)}</td>
         <td class="num">${l.missing ? "—" : money(l.grossUnit)}</td><td class="num"><strong>${money(l.net)}</strong></td></tr>`).join("")}</tbody>
     </table>
     <p class="tiny" style="margin-top:10px">الأسعار ${q.vatIncluded ? "شاملة ضريبة القيمة المضافة" : "غير شاملة ضريبة القيمة المضافة"} — عرض سعر، من غير ملخص إجماليات.</p>
     ${q.notes ? `<div class="qdoc-notes">${esc(q.notes)}</div>` : ""}
+    ${opt.page && opt.pages > 1 ? `<div class="qdoc-page">صفحة ${opt.page} من ${opt.pages}</div>` : ""}
     <div class="doc-foot"><span>عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</span><span>${esc(s.phone || "")}</span></div>
   </div>`;
 }
@@ -4602,7 +4654,7 @@ function quoteMobHtml(q) {
       <div class="m-doc-head">
         <div class="m-co">${esc(s.company_name || "بوكاليا فودز")}
           <small>${esc(s.company_name_en || "Pokalia Foods")} • سجل ضريبي ${esc(s.tax_no || "-")}</small></div>
-        <div class="m-title"><div class="t1">عرض سعر</div><div class="t2">QUOTATION</div><div class="t3">${fmtDate(q.date)}</div></div>
+        <div class="m-title"><div class="t1">عرض سعر</div><div class="t2">QUOTATION</div><div class="t3">${fmtDate(q.date)}</div>${q.serial ? `<div class="t3 ltr">${esc(q.serial)}</div>` : ""}</div>
       </div>
       <div class="m-meta">
         <div class="mr"><span>الشركة</span><strong>${esc(q.company || "—")}</strong></div>
@@ -4624,6 +4676,188 @@ function quoteMobHtml(q) {
     <p class="tiny muted center" style="margin:0">عرض سعر — ليس فاتورة ضريبية / Quotation — not a tax invoice</p>
   </div>`;
 }
+/* ===================== تصدير عرض السعر كـPDF ===================== */
+/* بنجهّز الـPDF بنفسنا: المتصفح بيرسم صفحة العرض على canvas، وبنكتب ملف PDF بسيط
+   بصورة لكل صفحة. كده اسم الملف مضبوط بالكامل، والعربي بيطلع صح لأنه مرسوم مش مكتوب. */
+const A4_W_PX = 794, A4_H_PX = 1123, A4_W_PT = 595.28, A4_H_PT = 841.89;
+
+function loadHtml2canvas_() {
+  if (window.html2canvas) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const sc = document.createElement("script");
+    sc.src = "vendor/html2canvas.min.js";
+    sc.onload = () => resolve(!!window.html2canvas);
+    sc.onerror = () => resolve(false);
+    document.head.appendChild(sc);
+  });
+}
+function quoteDriveId_(u) {
+  const str = String(u || "");
+  const m = str.match(/\/file\/d\/([A-Za-z0-9_-]{20,})/) || str.match(/[?&]id=([A-Za-z0-9_-]{20,})/) || str.match(/\/d\/([A-Za-z0-9_-]{20,})/);
+  return m ? m[1] : "";
+}
+function squareThumb_(src, size) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const cv = document.createElement("canvas");
+        cv.width = size; cv.height = size;
+        const g = cv.getContext("2d");
+        g.fillStyle = "#ffffff"; g.fillRect(0, 0, size, size);
+        const sc = Math.max(size / (img.width || 1), size / (img.height || 1));
+        const w = (img.width || 1) * sc, h = (img.height || 1) * sc;
+        g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        resolve(cv.toDataURL("image/jpeg", 0.9));
+      } catch (e) { resolve(""); }
+    };
+    img.onerror = () => resolve("");
+    img.src = src;
+  });
+}
+/* صور الأصناف كـdata URL (من درايف عن طريق السيرفر عشان مفيش CORS) */
+async function quoteLineImages_(lines) {
+  const ids = [];
+  lines.forEach(l => { const id = quoteDriveId_(l.image); if (id && ids.indexOf(id) < 0) ids.push(id); });
+  const byId = {};
+  if (ids.length) {
+    try {
+      const r = await api("imageData", { ids: ids });
+      (r.images || []).forEach(im => { byId[im.id] = "data:" + (im.mime || "image/jpeg") + ";base64," + im.data; });
+    } catch (e) { /* هنكمل بالصور اللي في المتناول */ }
+  }
+  const out = [];
+  for (const l of lines) {
+    const src = String(l.image || "");
+    let url = "";
+    if (/^data:image\//i.test(src)) url = src;
+    else { const id = quoteDriveId_(src); if (id && byId[id]) url = byId[id]; }
+    out.push(url ? await squareThumb_(url, 220) : "");
+  }
+  return out;
+}
+/* قياس الصفحة: ارتفاع كل حاجة ما عدا الصفوف + ارتفاع كل صف على حدة */
+async function quoteMeasure_(q, lines) {
+  const mk = html => {
+    const box = document.createElement("div");
+    box.className = "pdf-render";
+    box.style.cssText = "position:fixed;left:-10000px;top:0;width:" + A4_W_PX + "px;background:#fff";
+    box.innerHTML = html;
+    document.body.appendChild(box);
+    return box;
+  };
+  const empty = mk(quoteDocHtml(q, { lines: [] }));
+  await new Promise(r => setTimeout(r, 90));
+  const baseH = empty.querySelector(".qdoc").offsetHeight;
+  empty.remove();
+  const full = mk(quoteDocHtml(q, { lines: lines }));
+  await new Promise(r => setTimeout(r, 140));
+  const heights = Array.prototype.map.call(full.querySelectorAll("tbody tr"), r => r.offsetHeight);
+  full.remove();
+  return { baseH: baseH, heights: heights };
+}
+/* تقسيم الأصناف على صفحات A4: الرأس والذيل بيتقاسوا فعليًا، والصفوف بتتقسم على المساحة الباقية */
+async function quotePages_(q, lines) {
+  const m = await quoteMeasure_(q, lines);
+  const usable = A4_H_PX - m.baseH - 8;
+  const groups = []; let cur = [], h = 0;
+  m.heights.forEach((rh, i) => {
+    if (cur.length && h + rh > usable) { groups.push(cur); cur = []; h = 0; }
+    cur.push(i); h += rh;
+  });
+  if (cur.length) groups.push(cur);
+  if (!groups.length) groups.push([]);
+  const total = groups.length;
+  return groups.map((ix, p) => quoteDocHtml(q, {
+    lines: ix.map(i => lines[i]),
+    offset: ix.length ? ix[0] : 0,
+    page: p + 1,
+    pages: total
+  }));
+}
+/* كل صفحة بتترسم في صندوق مقاس A4 بالظبط، وبيرجّع كمان لو المحتوى زاد عن الصفحة */
+async function renderQuotePage_(html) {
+  const box = document.createElement("div");
+  box.className = "pdf-render";
+  box.style.cssText = "position:fixed;left:-10000px;top:0;width:" + A4_W_PX + "px;height:" + A4_H_PX + "px;background:#fff;overflow:hidden";
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  await new Promise(r => setTimeout(r, 160));
+  const doc = box.querySelector(".qdoc");
+  const overflow = doc ? Math.max(0, doc.offsetHeight - A4_H_PX) : 0;
+  const cv = await window.html2canvas(box, { scale: 2, backgroundColor: "#ffffff", logging: false, width: A4_W_PX, height: A4_H_PX });
+  const jpeg = cv.toDataURL("image/jpeg", 0.92).split(",")[1];
+  box.remove();
+  return { jpeg: jpeg, w: cv.width, h: cv.height, overflow: overflow };
+}
+/* كاتب PDF صغير: صفحة لكل صورة JPEG */
+function pdfFromJpegs_(pages) {
+  const enc = str => { const a = new Uint8Array(str.length); for (let i = 0; i < str.length; i++) a[i] = str.charCodeAt(i) & 0xff; return a; };
+  const b64bytes = b64 => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+  const objs = [enc("<< /Type /Catalog /Pages 2 0 R >>"), null];
+  const kids = [];
+  pages.forEach(pg => {
+    const pageId = objs.length + 1, contentId = pageId + 1, imgId = pageId + 2;
+    kids.push(pageId);
+    const sc = A4_W_PT / pg.w;
+    const dw = (pg.w * sc).toFixed(2), dh = Math.min(pg.h * sc, A4_H_PT).toFixed(2);
+    const x = "0.00", y = (A4_H_PT - Number(dh)).toFixed(2);
+    objs.push(enc("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + A4_W_PT + " " + A4_H_PT + "] /Resources << /XObject << /Im0 " + imgId + " 0 R >> >> /Contents " + contentId + " 0 R >>"));
+    const cs = "q " + dw + " 0 0 " + dh + " " + x + " " + y + " cm /Im0 Do Q";
+    objs.push(enc("<< /Length " + cs.length + " >>\nstream\n" + cs + "\nendstream"));
+    objs.push({ jpeg: pg.jpeg, w: pg.w, h: pg.h });
+  });
+  objs[1] = enc("<< /Type /Pages /Count " + kids.length + " /Kids [" + kids.map(k => k + " 0 R").join(" ") + "] >>");
+  const parts = []; let len = 0;
+  const add = u8 => { parts.push(u8); len += u8.length; };
+  const offsets = [];
+  add(enc("%PDF-1.4\n"));
+  objs.forEach((o, i) => {
+    offsets.push(len);
+    const id = i + 1;
+    if (o && o.jpeg !== undefined) {
+      const bytes = b64bytes(o.jpeg);
+      add(enc(id + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + o.w + " /Height " + o.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + bytes.length + " >>\nstream\n"));
+      add(bytes);
+      add(enc("\nendstream\nendobj\n"));
+    } else {
+      add(enc(id + " 0 obj\n")); add(o); add(enc("\nendobj\n"));
+    }
+  });
+  const xrefPos = len;
+  let xref = "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n";
+  offsets.forEach(off => { xref += String(off).padStart(10, "0") + " 00000 n \n"; });
+  add(enc(xref));
+  add(enc("trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n"));
+  let total = 0; parts.forEach(p => total += p.length);
+  const out = new Uint8Array(total); let at = 0;
+  parts.forEach(p => { out.set(p, at); at += p.length; });
+  return out;
+}
+/* بينزّل الملف بالاسم المطلوب. لو فشل أي جزء بيرجّع false عشان نرجع للطباعة. */
+async function exportQuotePdf_(q, name) {
+  try {
+    if (!(await loadHtml2canvas_())) return false;
+    const t = quoteCalc_(q);
+    const imgs = await quoteLineImages_(t.lines);
+    const lines = t.lines.map((l, i) => Object.assign({}, l, { image: imgs[i] || "" }));
+    const pages = await quotePages_(q, lines);
+    const rendered = [];
+    let tight = 0;
+    for (const html of pages) { const pg = await renderQuotePage_(html); if (pg.overflow > 0) tight++; rendered.push(pg); }
+    if (tight) console.warn("PDF: " + tight + " page(s) overflowed");
+    const bytes = pdfFromJpegs_(rendered);
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name + ".pdf";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) { } }, 5000);
+    return true;
+  } catch (e) { return false; }
+}
+
 VIEWS.quote = async function (view) {
   const saved = quoteLoad_();
   const q = {
@@ -4631,9 +4865,13 @@ VIEWS.quote = async function (view) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(saved.date || "")) ? saved.date : todayISO(),
     notes: String(saved.notes || ""),
     vatIncluded: saved.vatIncluded === true,
-    lines: (Array.isArray(saved.lines) ? saved.lines : []).filter(l => l && l.id).map(l => ({ id: String(l.id), qty: String(l.qty == null || l.qty === "" ? 1 : l.qty), price: String(l.price == null ? "" : l.price), rate: l.rate == null ? "" : String(l.rate) }))
+    quoteId: String(saved.quoteId || ""),
+    serial: String(saved.serial || ""),
+    lines: (Array.isArray(saved.lines) ? saved.lines : []).filter(l => l && l.id).map(l => Object.assign(
+      { id: String(l.id), qty: String(l.qty == null || l.qty === "" ? 1 : l.qty), price: String(l.price == null ? "" : l.price), rate: l.rate == null ? "" : String(l.rate) },
+      l.snap === true ? { snap: true, name: l.name == null ? "" : String(l.name), code: l.code == null ? "" : String(l.code), unit: l.unit == null ? "" : String(l.unit), image: l.image == null ? "" : String(l.image) } : {}))
   };
-  q.lines = q.lines.filter(l => activeProducts().some(p => p.id === l.id));
+  q.lines = q.lines.filter(l => l.snap === true || activeProducts().some(p => p.id === l.id));
   let term = "";
   const persist = debounce(() => quoteStore_(q), 250);
   const lineOf = id => q.lines.find(l => l.id === id);
@@ -4644,6 +4882,7 @@ VIEWS.quote = async function (view) {
     <div class="view-head">
       <div style="flex:1;min-width:0"><h1 style="font-size:18px">عرض سعر</h1>
         <div class="tiny muted">منفصل عن الفواتير والمخزون: مش بيعمل فاتورة ولا بيخصم مخزون ولا بياخد رقم فاتورة.</div></div>
+      <button class="btn btn-sm btn-ghost" id="q-history">${icon("book")} سجل العروض</button>
       <button class="btn btn-sm btn-ghost" id="q-clear">${icon("trash")} مسح</button>
     </div>
     <div class="card">
@@ -4758,13 +4997,81 @@ VIEWS.quote = async function (view) {
   $("#q-notes").addEventListener("input", e => { q.notes = e.target.value; persist(); });
   $("#q-vatinc").addEventListener("change", e => { q.vatIncluded = e.target.checked; persist(); paint(); });
   $("#q-search").addEventListener("input", debounce(e => { term = e.target.value.trim().toLowerCase(); renderList(); }, 180));
-  $("#q-print").onclick = () => { if (!ready()) return; printHtml(quoteDocHtml(q), `عرض سعر - ${q.company.trim()} - ${fmtDate(q.date)}`); };
+  /* اسم ملف الـPDF: عرض-سعر-الرقم-اسم-الشركة-التاريخ (من غير مسافات عشان مايتلخبطش وقت الحفظ) */
+  const quoteFileName_ = () => {
+    const who = String(q.company || "").trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().replace(/ /g, "-");
+    const d = String(q.date || "").split("-");
+    const when = d.length === 3 ? d[2] + "-" + d[1] + "-" + d[0] : String(q.date || "");
+    return ["عرض-سعر", q.serial || "", who, when].filter(Boolean).join("-");
+  };
+  /* بصمة العرض: نفس التفاصيل = نفس السجل، وأي تغيير = سجل جديد والقديم يفضل زي ما اتصدّر */
+  const quoteFingerprint_ = () => JSON.stringify({
+    c: String(q.company || "").trim(), d: q.date, v: q.vatIncluded === true,
+    l: quoteCalc_(q).lines.map(l => [l.id, String(l.qty), String(l.price), String(l.rate)])
+  });
+  $("#q-print").onclick = async () => {
+    if (!ready()) return;
+    const btn = $("#q-print");
+    if (btn.disabled) return;
+    const label = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = "بنجهّز الـPDF…";
+    try {
+      const t = quoteCalc_(q);
+      let rec = null, saveErr = null;
+      try {
+        const r = await api("saveQuote", { quote: {
+          id: q.quoteId || "", fingerprint: quoteFingerprint_(), date: q.date, company: q.company.trim(),
+          notes: q.notes, vat_included: q.vatIncluded === true, file_name: quoteFileName_() + ".pdf",
+          lines: t.lines.map(l => ({ id: l.id, code: l.code, name: l.name, unit: l.unit,
+            qty: l.qty, price: l.price, rate: l.rate, net: l.net, vat: l.vat, image_url: l.image }))
+        } });
+        rec = r.quote; q.quoteId = rec.id; q.serial = rec.serial || "";
+        quoteStore_(q); paint();
+      } catch (e) { saveErr = e; }
+      const name = quoteFileName_();
+      const okPdf = await exportQuotePdf_(q, name);
+      if (okPdf) {
+        if (rec) toast("اتصدّر العرض " + (q.serial || "") + " — الملف: " + name + ".pdf", "ok");
+        else toast("تنزيل الـPDF: " + name + ".pdf", "ok");
+      } else {
+        toast("تعذر تجهيز الـPDF، هنفتح الطباعة بدلها", "err");
+        printHtml(quoteDocHtml(q), name);
+      }
+      if (saveErr) toast((saveErr.message || "تعذر تسجيل العرض") + " — الـPDF اتنزّل من غير تسجيل", "err");
+    } finally {
+      btn.disabled = false; btn.innerHTML = label;
+    }
+  };
   $("#q-preview").onclick = () => { if (!ready()) return; $("#q-prev").innerHTML = `<div class="qdoc-screen">${quoteDocHtml(q)}</div>${quoteMobHtml(q)}`; $("#q-prev-wrap").classList.remove("hidden"); $("#q-prev-wrap").scrollIntoView({ behavior: "smooth", block: "start" }); };
   $("#q-prev-close").onclick = () => $("#q-prev-wrap").classList.add("hidden");
+  $("#q-history").onclick = async () => {
+    let data = null;
+    try { data = await api("listQuotes", { limit: 100 }); } catch (e) { return toast(e.message || "تعذر تحميل السجل", "err"); }
+    const qs = (data && data.quotes) || [];
+    openSheet(`<div class="sheet-head"><h3>سجل العروض (${qs.length})</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+      <div class="tiny muted" style="margin-bottom:8px">كل عرض بيتنزّل PDF بيتسجل هنا بتفاصيله. اضغط على عرض عشان تفتحه تاني في الشاشة وتنزّله من جديد.</div>
+      ${qs.length ? qs.map(x => `<button class="list-item" data-q="${esc(x.id)}" type="button" style="width:100%;text-align:start;margin-bottom:6px">
+        <div class="li-main"><div class="li-title">${esc(x.company || "—")}</div>
+          <div class="li-sub">${esc(x.serial || "")} • ${fmtDate(x.date)} • ${num(x.items_count)} صنف</div></div>
+        <div class="li-side"><div class="li-amount num">${money(x.total)}</div></div></button>`).join("") : `<p class="muted small">مفيش عروض مسجلة لسه. نزّل PDF لأي عرض وهيتسجل هنا.</p>`}`);
+    $$("[data-q]").forEach(b => b.onclick = async () => {
+      try {
+        const r = await api("getQuote", { id: b.dataset.q });
+        q.quoteId = r.quote.id; q.serial = r.quote.serial || "";
+        q.company = r.quote.company || ""; q.date = r.quote.date || q.date;
+        q.notes = r.quote.notes || ""; q.vatIncluded = String(r.quote.vat_included) === "1";
+        q.lines = (r.lines || []).filter(l => l.product_id).map(l => ({ snap: true, id: String(l.product_id), qty: String(l.qty), price: String(l.price),
+          rate: l.rate === "" || l.rate == null ? "" : String(l.rate), name: l.name || "", code: l.code || "", unit: l.unit || "", image: l.image_url || "" }));
+        quoteStore_(q); closeOverlay(); VIEWS.quote(view);
+        toast("اتفتح العرض " + (r.quote.serial || ""), "ok");
+      } catch (e) { toast(e.message || "تعذر فتح العرض", "err"); }
+    });
+  };
   $("#q-clear").onclick = async () => {
     const ok = await confirmDlg({ title: "مسح العرض", message: "هيتشال اسم الشركة والأصناف والملاحظات من عرض السعر الحالي. الفواتير والمخزون مش هيتأثروا.", okText: "مسح", danger: true });
     if (!ok) return;
-    q.company = ""; q.notes = ""; q.date = todayISO(); q.vatIncluded = false; q.lines = [];
+    q.company = ""; q.notes = ""; q.date = todayISO(); q.vatIncluded = false; q.lines = []; q.quoteId = ""; q.serial = "";
     quoteStore_(q); VIEWS.quote(view);
   };
   renderList();
