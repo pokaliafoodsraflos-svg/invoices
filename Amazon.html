@@ -1,4 +1,3 @@
-
 <!-- ============================================================
      Amazon.html — واجهة تاب أمازون (مصر / أمريكا)
      ملف جديد مستقل. بيتحمّل من index.html وقت فتح التاب بس.
@@ -22,6 +21,10 @@
 .amz-bulk-name{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .amz-bulk-row .select{max-width:150px}
 .amz-up input[type=file]{width:100%;max-width:100%;min-width:0}
+.amz-golinks{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+.amz-go{display:inline-flex;align-items:center;gap:6px;width:auto;text-decoration:none;background:var(--accent-soft);color:var(--accent-dark);border:1px solid transparent;font-weight:700}
+.amz-go:hover{text-decoration:underline;background:#dcefe6}
+.amz-go svg{width:15px;height:15px}
 .amz-grid>*{min-width:0}
 .amz-up .btn{width:100%;white-space:normal;line-height:1.45;height:auto;min-height:var(--tap);padding:10px 12px}
 .amz-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
@@ -45,6 +48,41 @@
 .amz-bar{height:6px;background:var(--line);border-radius:999px;overflow:hidden;margin-top:6px}
 .amz-bar span{display:block;height:100%;background:var(--accent);border-radius:999px}
 .amz-range{font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;text-align:center;font-size:14px;margin:8px 0}
+/* أوامر الشراء: مصفوفة الأصناف × الفروع */
+.po-mxwrap{overflow:auto;-webkit-overflow-scrolling:touch;max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.po-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;min-width:520px}
+.po-mx th,.po-mx td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.po-mx thead th{position:sticky;top:0;background:var(--accent-soft);color:var(--accent-dark);font-size:12px;z-index:2}
+.po-mx th.po-item,.po-mx td.po-item{position:sticky;inset-inline-start:0;background:var(--card);text-align:start;z-index:1;min-width:190px;max-width:230px;white-space:normal}
+.po-mx thead th.po-item{z-index:3;background:var(--accent-soft)}
+.po-mx tbody tr:nth-child(even) td.po-item{background:#fafcfb}
+.po-mx td.po-cell{cursor:pointer;font-variant-numeric:tabular-nums}
+.po-mx td.po-cell.has{background:#eef7f2;font-weight:700}
+.po-mx td.po-cell.zero{color:#bbb}
+.po-mx td.po-stock{position:sticky;inset-inline-end:0;background:var(--card);font-weight:800;border-inline-start:1px solid var(--line);z-index:1}
+.po-mx thead th.po-stock{z-index:3;background:var(--accent-soft)}
+.po-mx tfoot td{position:sticky;bottom:0;background:#f4f8f6;font-weight:800;border-top:2px solid var(--line)}
+.po-mx tfoot td.po-item{background:#f4f8f6}
+.po-item-in{display:flex;align-items:center;gap:8px;min-width:0}
+.po-thumb{width:36px;height:36px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:0 0 auto}
+.po-item-txt{min-width:0}
+.po-item-nm{font-weight:700;font-size:12.5px;line-height:1.35;overflow-wrap:anywhere}
+.po-item-sk{font-size:11px;color:var(--muted);direction:ltr;text-align:start}
+.po-short{display:inline-block;font-size:10.5px;background:var(--warn-soft);color:var(--warn);border-radius:6px;padding:1px 5px;margin-inline-start:4px;font-weight:700}
+.po-ok{display:inline-block;font-size:10.5px;background:var(--accent-soft);color:var(--accent-dark);border-radius:6px;padding:1px 5px;margin-inline-start:4px;font-weight:700}
+.po-unknown{color:var(--muted);font-weight:600;font-size:12px}
+.po-files{margin-top:8px}
+.po-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed var(--line)}
+.po-file:last-child{border-bottom:0}
+.po-file .nm{flex:1 1 180px;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.po-file .input{max-width:170px;height:34px;padding:4px 8px;font-size:12.5px}
+.po-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:8px}
+.po-scrollhint{display:none;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--accent-dark);background:var(--accent-soft);border-radius:10px;padding:7px 10px;margin-bottom:8px}
+.po-scrollhint.on{display:flex}
+.po-mxwrap{position:relative}
+.po-mxwrap::after{content:"";position:absolute;top:0;bottom:0;inset-inline-start:0;width:26px;pointer-events:none;background:linear-gradient(to var(--fade-dir,right),rgba(0,0,0,.10),rgba(0,0,0,0));opacity:0;transition:opacity .2s}
+.po-mxwrap.more::after{opacity:1}
+@media (max-width:640px){.po-mx th.po-item,.po-mx td.po-item{min-width:150px;max-width:160px}.po-thumb{width:30px;height:30px}}
 @media (max-width:820px){
   .amz-check{display:block}
   .amz-check thead{display:none}
@@ -80,9 +118,20 @@
   function monthOptions(sel, back, fwd) {
     var out = [], d = new Date();
     d.setDate(1);
-    for (var i = (fwd || 0); i >= -(back || 18); i--) {
-      var x = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    var seen = {};
+    /* لو الشهر المختار بره المدى، نضيفه الأول عشان اللي ظاهر في القايمة هو اللي هيتحفظ */
+    if (sel && /^\d{4}-\d{2}$/.test(sel)) {
+      var list = [];
+      for (var i = (fwd || 0); i >= -(back || 18); i--) {
+        var x0 = new Date(d.getFullYear(), d.getMonth() + i, 1);
+        list.push(x0.getFullYear() + "-" + pad(x0.getMonth() + 1));
+      }
+      if (list.indexOf(sel) < 0) { out.push('<option value="' + sel + '" selected>' + monthLabel(sel) + "</option>"); seen[sel] = 1; }
+    }
+    for (var j = (fwd || 0); j >= -(back || 18); j--) {
+      var x = new Date(d.getFullYear(), d.getMonth() + j, 1);
       var v = x.getFullYear() + "-" + pad(x.getMonth() + 1);
+      if (seen[v]) continue;
       out.push('<option value="' + v + '"' + (v === sel ? " selected" : "") + ">" + monthLabel(v) + "</option>");
     }
     return out.join("");
@@ -153,7 +202,7 @@
   }
 
   /* ---------- رفع التقارير ---------- */
-  function uploadCard(kind, title, hint, withPeriod) {
+  function uploadCard(kind, title, hint, withPeriod, links, noUpload) {
     var st = ST.status || {};
     var prev = st.prev_month || "";
     return '<div class="card amz-up">'
@@ -164,10 +213,19 @@
           + '<label class="field">لشهر<select class="select" id="amz-' + kind + '-pto">' + monthOptions(prev, 30, 1) + "</select></label></div>"
           + '<p class="tiny muted" style="margin:-4px 0 10px">لو الملف فيه فترته جواه، التطبيق بيقراها ويحطها هنا وتقدر تغيّرها. لو مفيش، اختار انت الشهر — ولو التقرير سنة كاملة اختار من يناير للي شهر انت واقف عنده.</p>'
         : "")
-      + '<label class="field">الملف<input class="input" type="file" id="amz-' + kind + '-file" accept=".csv,.txt,.tsv,text/csv,text/plain" style="padding:8px"></label>'
-      + '<label class="field">أو رابط درايف<input class="input" id="amz-' + kind + '-drive" placeholder="https://drive.google.com/file/d/..." dir="ltr"></label>'
-      + '<button class="btn btn-primary" id="amz-' + kind + '-go">' + icon("download") + " ارفع " + esc(title) + "</button>"
-      + '<p class="small" id="amz-' + kind + '-out" role="status"></p></div>';
+      + ((links || []).length
+        ? '<div class="amz-golinks">' + links.map(function (l) {
+            return '<a class="btn btn-sm amz-go" href="' + esc(l.href) + '" target="_blank" rel="noopener noreferrer">' + icon("file") + " " + esc(l.label) + " ↗</a>";
+          }).join("") + "</div>"
+          + '<p class="tiny muted" style="margin:6px 0 10px">' + esc(links[0].note || "") + "</p>"
+        : "")
+      + (noUpload
+        ? '<p class="small" style="color:var(--warn);margin:10px 0 0">الرفع هنا لسه مقفول: محتاج أعرف التقرير ده المفروض يطلع إيه في البرنامج قبل ما أستقبل الملف — أرشيف بس، ولا صرف وإعلانات لكل صنف؟</p>'
+        : '<label class="field">الملف<input class="input" type="file" id="amz-' + kind + '-file" accept=".csv,.txt,.tsv,text/csv,text/plain" style="padding:8px"></label>'
+          + '<label class="field">أو رابط درايف<input class="input" id="amz-' + kind + '-drive" placeholder="https://drive.google.com/file/d/..." dir="ltr"></label>'
+          + '<button class="btn btn-primary" id="amz-' + kind + '-go">' + icon("download") + " ارفع " + esc(title) + "</button>"
+          + '<p class="small" id="amz-' + kind + '-out" role="status"></p>')
+      + "</div>";
   }
 
   function drawUpload() {
@@ -179,9 +237,21 @@
     box.innerHTML =
       '<div class="amz-grid">'
       + uploadCard("listings", "All Listings Report",
-        "من Seller Central: Inventory ثم Inventory Reports ثم All Listings Report ثم اختار الماركتبليس ثم Request Report ثم نزّل الملف (txt) وارفعه هنا.")
+        "من Seller Central: Inventory ثم Inventory Reports ثم All Listings Report ثم اختار الماركتبليس ثم Request Report ثم نزّل الملف (txt) وارفعه هنا.", false,
+        [{ href: "https://sellercentral.amazon." + (mk === "US" ? "com" : "eg") + "/listing/reports",
+           label: "افتح تقارير المخزون في أمازون",
+           note: "الزرار بيفتح صفحة تقارير المخزون في Seller Central وبيطلب تسجيل دخول بحساب البائع. من هناك: Inventory Reports ثم All Listings Report ثم Request Report." }])
       + uploadCard("traffic", "Business Report — Detail Page Sales and Traffic",
-        "من Seller Central: Reports ثم Business Reports ثم Detail Page Sales and Traffic by Child Item ثم اختار الشهر ثم Download (CSV) وارفعه هنا مع اختيار نفس الشهر.", true)
+        "من Seller Central: Reports ثم Business Reports ثم Detail Page Sales and Traffic by Child Item ثم اختار الشهر ثم Download (CSV) وارفعه هنا مع اختيار نفس الشهر.", true,
+        [{ href: "https://sellercentral.amazon." + (mk === "US" ? "com" : "eg") + "/business-reports",
+           label: "افتح تقارير البيزنس في أمازون",
+           note: "الزرار بيفتح صفحة تقارير البيزنس في Seller Central وبيطلب تسجيل دخول بحساب البائع. من هناك: Business Reports ثم Detail Page Sales and Traffic by Child Item." }])
+      + uploadCard("ads", "تقرير الإعلانات (Amazon Ads)",
+        "الإعلانات ليها حساب دخول مختلف عن Seller Central. من Amazon Ads: Reports ثم اختار التقرير والفترة ثم Download.",
+        false,
+        [{ href: "https://advertising.amazon.com/reports",
+           label: "افتح تقارير الإعلانات في Amazon Ads",
+           note: "الزرار بيفتح صفحة التقارير في Amazon Ads وبيطلب تسجيل دخول حساب الإعلانات (مش حساب Seller Central). نفس اللينك لمصر وأمريكا — السوق بتختاره جوه حساب الإعلانات." }], true)
       + "</div>"
       + bulkCard()
       + "<div id='amz-bulk-out'></div>"
@@ -269,12 +339,26 @@
     return yr[1] + "-" + (mon < 10 ? "0" + mon : String(mon));
   }
 
+  /* شهور مكررة في نفس الدفعة = تعارض: لازم يتحدد واحد منهم قبل الرفع */
+  function bulkConflicts() {
+    var seen = {}, bad = {};
+    BULK.forEach(function (b) { if (!b.period) return; if (seen[b.period]) { bad[b.period] = 1; } seen[b.period] = 1; });
+    return bad;
+  }
+
   function drawBulkList() {
     var box = $("#amz-bulk-list");
     if (!box) return;
     if (!BULK.length) { box.innerHTML = ""; return; }
+    var bad = bulkConflicts();
+    var covered = ((ST.status && ST.status.coverage) || {})[ST.mk] || {};
+    var have = {};
+    (covered.months || []).forEach(function (m) { have[m] = 1; });
     box.innerHTML = '<div class="amz-bulk">' + BULK.map(function (b, i) {
-      return '<div class="amz-bulk-row"><div class="amz-bulk-name" title="' + esc(b.name) + '">' + esc(b.name) + (b.detected ? ' <span class="badge ok tiny">' + esc(b.why || "اتقرأ") + "</span>" : ' <span class="badge warn tiny">حدده</span>') + "</div>"
+      var tag = b.detected ? ' <span class="badge ok tiny">' + esc(b.why || "اتقرأ") + "</span>" : ' <span class="badge warn tiny">' + esc(b.why || "حدده") + "</span>";
+      if (b.period && bad[b.period]) tag += ' <span class="badge bad tiny">نفس الشهر في أكتر من ملف</span>';
+      else if (b.period && have[b.period]) tag += ' <span class="badge warn tiny">هيستبدل الشهر المرفوع</span>';
+      return '<div class="amz-bulk-row"><div class="amz-bulk-name" title="' + esc(b.name) + '">' + esc(b.name) + tag + "</div>"
         + '<select class="select" data-bulk="' + i + '">' + monthOptions(b.period, 30, 1) + "</select></div>";
     }).join("") + "</div>";
     $$("#amz-bulk-list select[data-bulk]").forEach(function (sel) {
@@ -319,7 +403,10 @@
         if (det) why = det.why;
         var m = det ? det.from : monthFromName(f.name);
         if (!det && m) why = "من اسم الملف (راجعها)";
-        BULK.push({ file: f, name: f.name, period: m || (ST.status && ST.status.prev_month) || "", detected: !!m, why: why });
+        /* لو الشهر مش معروف من الملف ولا من اسمه: بنحط آخر شهر كبداية ظاهرة، وبنعلّم إنها محتاجة مراجعة
+           (عشان اللي في القايمة يبقى هو اللي هيتحفظ فعلًا، ومايحصلش إن قايمة بتوري شهر والحفظ بياخد شهر تاني) */
+        var fallback = (ST.status && ST.status.prev_month) || "";
+        BULK.push({ file: f, name: f.name, period: m || fallback, detected: !!m, why: why || (m ? "" : "راجع الشهر") });
       }
       drawBulkList();
     };
@@ -331,22 +418,51 @@
     var st = $("#amz-bulk-status"), out = $("#amz-bulk-out"), go = $("#amz-bulk-go");
     var links = ($("#amz-bulk-links").value || "").split(/\s+/).filter(function (x) { return /^https?:\/\//.test(x); });
     if (!BULK.length && !links.length) { toast("اختار ملفات أو حط روابط درايف", "err"); return; }
-    var items = [];
-    var big = false;
+    var clash = bulkConflicts();
+    if (Object.keys(clash).length) {
+      var first = Object.keys(clash)[0];
+      toast("شهر " + monthLabel(first) + " مختار لأكتر من ملف — خلي كل ملف على شهر مختلف", "err");
+      return;
+    }
+    var items = [], big = [];
     for (var i = 0; i < BULK.length; i++) {
       var b = BULK[i];
       if (!b.period) { toast("حدد شهر لكل ملف: " + b.name, "err"); return; }
-      if (b.file.size > 5 * 1024 * 1024) big = true;
+      if (b.file.size > 5 * 1024 * 1024) { big.push(b.name); continue; }
       items.push({ filename: b.name, period_from: b.period, period_to: b.period, content: await b.file.text() });
     }
-    if (big) { toast("فيه ملف أكبر من 5 ميجا", "err"); return; }
-    links.forEach(function (u) { items.push({ drive_url: u, period_from: "", period_to: "" }); });
+    if (big.length) { toast("فيه ملف أكبر من 5 ميجا: " + big[0], "err"); return; }
     go.disabled = true;
     var old = go.innerHTML;
-    go.innerHTML = "جارٍ الرفع… (" + items.length + ")";
     st.textContent = "";
     try {
-      var r = await api("amzBulkUpload", { marketplace: ST.mk, items: items });
+      /* كل ملف في طلب لوحده: الدفعة الكبيرة مش بترفض، وملف بيفشل مابيوقفش اللي بعده */
+      var results = [], done = 0;
+      for (var k = 0; k < items.length; k++) {
+        done++;
+        go.innerHTML = "جارٍ الرفع… (" + done + "/" + items.length + ")";
+        try {
+          var one = await api("amzBulkUpload", { marketplace: ST.mk, items: [items[k]] });
+          (one.results || []).forEach(function (x) { results.push(x); });
+        } catch (e) {
+          results.push({ file: items[k].filename, ok: false, error: (e && e.message) ? e.message : String(e) });
+        }
+      }
+      if (links.length) {
+        try {
+          var lr = await api("amzBulkUpload", { marketplace: ST.mk, items: links.map(function (u) { return { drive_url: u, period_from: "", period_to: "" }; }) });
+          (lr.results || []).forEach(function (x) { results.push(x); });
+        } catch (e) {
+          links.forEach(function (u) { results.push({ file: u, ok: false, error: (e && e.message) ? e.message : String(e) }); });
+        }
+      }
+      var r = {
+        total: results.length,
+        imported: results.filter(function (x) { return x.ok && !x.duplicate; }).length,
+        duplicates: results.filter(function (x) { return x.duplicate; }).length,
+        failed: results.filter(function (x) { return !x.ok; }).length,
+        results: results
+      };
       out.innerHTML = '<div class="card"><h3>نتيجة الدفعة</h3>'
         + '<div class="amz-mini" style="margin-bottom:8px"><span class="badge ok">اترفع ' + r.imported + '</span>'
         + '<span class="badge warn">مكرر ' + r.duplicates + '</span>'
@@ -771,6 +887,87 @@
       Mock.save();
       return ok({});
     }
+
+    if (action === "amzPoData") {
+      db.amzPo = db.amzPo || { files: [], lines: [] };
+      var lns = (db.amzPo.lines || []).slice();
+      var br = {}, bq = {}, pos = {};
+      lns.forEach(function (l) { br[l.branch] = 1; bq[l.branch] = (bq[l.branch] || 0) + num(l.qty); if (l.po) pos[l.po] = 1; });
+      return ok({
+        marketplace: 'OS',
+        files: (db.amzPo.files || []).slice(),
+        lines: lns,
+        branches: Object.keys(br).sort(function (a, b) { return bq[b] - bq[a]; }),
+        branch_totals: bq,
+        qty_total: lns.reduce(function (a, l) { return a + num(l.qty); }, 0),
+        po_total: Object.keys(pos).length
+      });
+    }
+    if (action === "amzPoUpload") {
+      db.amzPo = db.amzPo || { files: [], lines: [] };
+      var res = [];
+      (p.files || []).forEach(function (f) {
+        if (f.lines && f.lines.length) {
+          var L = [], q0 = 0, p0 = {};
+          f.lines.forEach(function (l) {
+            var q = num(l.qty), sk = String(l.sku || "").trim();
+            if (!sk || !(q > 0)) return;
+            L.push({ marketplace: "OS", branch: f.branch || "غير محدد", po: f.po_no || "", sku: sk, asin: "", name: l.name || sk, qty: q, need_date: l.need_date || "", filename: f.filename, file_hash: "demo" + (f.filename || "").length + L.length });
+            q0 += q; if (f.po_no) p0[f.po_no] = 1;
+          });
+          if (!L.length) { res.push({ file: f.filename, ok: false, error: "مفيش سطور كمية" }); return; }
+          db.amzPo.lines = db.amzPo.lines.filter(function (x) { return x.filename !== f.filename; }).concat(L);
+          db.amzPo.files = db.amzPo.files.filter(function (x) { return x.filename !== f.filename; });
+          db.amzPo.files.push({ file_hash: L[0].file_hash, marketplace: "OS", filename: f.filename, branch: L[0].branch, branch_source: "file", po_count: Object.keys(p0).length, lines: L.length, qty_total: q0, uploaded_at: new Date().toISOString() });
+          res.push({ file: f.filename, ok: true, branch: L[0].branch, po: f.po_no || "", lines: L.length, qty_total: q0 });
+          return;
+        }
+        var rows = f.rows || [], hi = -1, qc = -1, sc = -1, bc = -1, pc = -1, nc = -1;
+        for (var i = 0; i < Math.min(rows.length, 30); i++) {
+          var cells = (rows[i] || []).map(function (x) { return String(x == null ? "" : x).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, ""); });
+          var q = cells.indexOf("quantity"), q2 = cells.indexOf("qty"), s2 = cells.indexOf("sku"), b2 = cells.indexOf("branch");
+          if ((q > -1 || q2 > -1) && s2 > -1) { hi = i; qc = q > -1 ? q : q2; sc = s2; bc = b2; pc = cells.indexOf("ponumber"); nc = cells.indexOf("itemname"); break; }
+        }
+        if (hi < 0) { res.push({ file: f.filename, ok: false, error: "مفيش صف عناوين" }); return; }
+        var lines = [], q = 0, pos = {};
+        for (var r = hi + 1; r < rows.length; r++) {
+          var row = rows[r] || [];
+          var qty = num(row[qc]), sku = String(row[sc] == null ? "" : row[sc]).trim();
+          if (!sku || !(qty > 0)) continue;
+          var b = bc > -1 ? String(row[bc] || "").trim() : String(f.filename || "").replace(/\.[a-z0-9]+$/i, "");
+          var po = pc > -1 ? String(row[pc] || "").trim() : "";
+          lines.push({ marketplace: mk, branch: b || "غير محدد", po: po, sku: sku, asin: "", name: nc > -1 ? String(row[nc] || "") : sku, qty: qty, need_date: "", filename: f.filename, file_hash: "demo" + f.filename.length + lines.length });
+          q += qty; if (po) pos[po] = 1;
+        }
+        if (!lines.length) { res.push({ file: f.filename, ok: false, error: "مفيش سطور كمية" }); return; }
+        db.amzPo.lines = db.amzPo.lines.filter(function (l) { return l.filename !== f.filename; });
+        db.amzPo.lines = db.amzPo.lines.concat(lines);
+        db.amzPo.files = db.amzPo.files.filter(function (x) { return x.filename !== f.filename; });
+        db.amzPo.files.push({ file_hash: lines[0].file_hash, marketplace: mk, filename: f.filename, branch: lines[0].branch, branch_source: "file", po_count: Object.keys(pos).length, lines: lines.length, qty_total: q, uploaded_at: new Date().toISOString() });
+        res.push({ file: f.filename, ok: true, branch: lines[0].branch, lines: lines.length, qty_total: q });
+      });
+      Mock.save();
+      return ok({ total: res.length, imported: res.filter(function (x) { return x.ok; }).length, duplicates: 0, failed: res.filter(function (x) { return !x.ok; }).length, results: res });
+    }
+    if (action === "amzPoSetBranch") {
+      db.amzPo = db.amzPo || { files: [], lines: [] };
+      db.amzPo.lines.forEach(function (l) { if (l.file_hash === p.file_hash) l.branch = p.branch; });
+      db.amzPo.files.forEach(function (f) { if (f.file_hash === p.file_hash) f.branch = p.branch; });
+      Mock.save();
+      return ok({ updated: 1 });
+    }
+    if (action === "amzPoDelete") {
+      db.amzPo = db.amzPo || { files: [], lines: [] };
+      db.amzPo.lines = db.amzPo.lines.filter(function (l) { return l.file_hash !== p.file_hash; });
+      db.amzPo.files = db.amzPo.files.filter(function (f) { return f.file_hash !== p.file_hash; });
+      Mock.save();
+      return ok({ removed: 1 });
+    }
+    if (action === "amzPoClear") {
+      db.amzPo = { files: [], lines: [] };
+      Mock.save();
+      return ok({ removed: 1 });
+    }
     return ok({});
   }
 
@@ -780,6 +977,236 @@
     return orig(action, p);
   };
 
+
+  /* ============================================================
+     أوامر الشراء — مصفوفة الأصناف × الفروع + رصيد المتاح
+     قراءة وعرض بس: التاب دي مابتكتبش على المخزون ولا على الفواتير.
+     ============================================================ */
+  var PO = { data: null, items: [], branches: [] };
+
+  /* الشاشة دي بتفتح من تاب «أوامر شراء» المستقل (أوسكار)، مش من تاب أمازون */
+  async function poView(view) {
+    view.innerHTML = '<div class="view-head"><div style="flex:1;min-width:0"><h1 style="font-size:18px">أوامر شراء</h1>'
+      + '<div class="tiny muted">أوامر الشراء اللي بتيجي من الفروع، مجمّعة في جدول واحد: كل صنف في صف، وكل فرع في عمود، وآخر عمود رصيد المتاح من شاشة الأصناف.</div></div></div>'
+      + '<div id="po-root"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>';
+    await loadPo();
+  }
+
+  async function loadPo() {
+    var root = $("#po-root");
+    if (!root) return;
+    try { PO.data = await api("amzPoData", {}); }
+    catch (e) {
+      root.innerHTML = '<div class="card" style="border-color:var(--danger);background:var(--danger-soft)"><h3>تعذر تحميل أوامر الشراء</h3><p class="small">' + esc(e.message || "خطأ") + '</p><button class="btn btn-sm" id="po-retry">حاول تاني</button></div>';
+      if ($("#po-retry")) $("#po-retry").onclick = loadPo;
+      return;
+    }
+    buildPo();
+    renderPo();
+  }
+
+  function poProds() {
+    try { if (typeof activeProducts === "function") return activeProducts(); } catch (e) { }
+    return (window.state && state.products) || [];
+  }
+
+  /* مطابقة الصنف: كود الصنف ← الباركود. اللي مش متطابق بيظهر «مش في الأصناف» ورصيده «—» مش صفر */
+  function buildPo() {
+    var d = PO.data || { lines: [], branches: [] };
+    var prods = poProds(), byCode = {}, byBar = {};
+    prods.forEach(function (p) {
+      var c = String(p.code == null ? "" : p.code).trim().toLowerCase(); if (c) byCode[c] = p;
+      var b = String(p.barcode == null ? "" : p.barcode).trim().toLowerCase(); if (b) byBar[b] = p;
+    });
+    var items = {}, order = [], byCell = {};
+    (d.lines || []).forEach(function (l) {
+      var sku = String(l.sku == null ? "" : l.sku).trim();
+      var asin = String(l.asin == null ? "" : l.asin).trim().toUpperCase();
+      var key = sku ? ("sku:" + sku.toLowerCase()) : (asin ? ("asin:" + asin) : ("nm:" + String(l.name || "").trim().toLowerCase()));
+      if (!items[key]) { items[key] = { key: key, sku: sku, asin: asin, name: l.name || "", cells: {}, total: 0 }; order.push(key); }
+      var it = items[key];
+      if (!it.name && l.name) it.name = l.name;
+      if (!it.sku && sku) it.sku = sku;
+      if (!it.asin && asin) it.asin = asin;
+      it.cells[l.branch] = (it.cells[l.branch] || 0) + num(l.qty);
+      it.total += num(l.qty);
+      var ck = key + "|" + l.branch;
+      (byCell[ck] = byCell[ck] || []).push(l);
+    });
+    order.forEach(function (k) {
+      var it = items[k];
+      var p = (it.sku && byCode[it.sku.toLowerCase()]) || (it.sku && byBar[it.sku.toLowerCase()]) || (it.asin && byCode[it.asin.toLowerCase()]) || null;
+      it.product = p || null;
+      it.stock = p ? num(p.stock) : null;
+      it.img = p ? driveImageUrl_(p.image_url) : "";
+      it.title = p ? (p.name || it.name) : it.name;
+      it.short = (it.stock !== null && it.total > it.stock);
+    });
+    order.sort(function (a, b) { return items[b].total - items[a].total; });
+    PO.items = order.map(function (k) { return items[k]; });
+    PO.byCell = byCell;
+    PO.branches = (d.branches || []).slice();
+  }
+
+  function renderPo() {
+    var root = $("#po-root");
+    if (!root) return;
+    var d = PO.data || { files: [], lines: [], branches: [], qty_total: 0, po_total: 0 };
+    var has = (d.lines || []).length > 0;
+    var html = ""
+      + '<div class="card amz-up"><h3>رفع أوامر الشراء — كل الفروع مرة واحدة</h3>'
+      + '<p class="amz-hint">اختار كل ملفات أوامر الشراء (PDF) مع بعض. البرنامج بيقرا كل ملف بنفس قارئ أوامر الشراء اللي في شاشة الفواتير: رقم الـPO، ومكان التسليم (الفرع)، والبنود بالباركود والكمية. مفيش صيغة جديدة.</p>'
+      + '<label class="field">الملفات<input class="input" type="file" id="po-files" multiple accept=".pdf,application/pdf" style="padding:8px"></label>'
+      + '<button class="btn btn-primary" id="po-go">' + icon("download") + " ارفع الملفات</button>"
+      + '<p class="small" id="po-status" role="status"></p>'
+      + '<div id="po-out"></div></div>';
+
+    if (has) {
+      html += '<div class="card"><div class="card-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+        + "<h3>أوامر الشراء الحالية</h3>"
+        + '<div class="amz-mini"><span class="badge ok">' + int(d.po_total) + " PO</span>"
+        + '<span class="badge ok">' + int(d.branches.length) + " فرع</span>"
+        + '<span class="badge ok">' + int(d.qty_total) + " وحدة</span>"
+        + '<button class="btn btn-sm btn-ghost" id="po-clear">' + icon("trash") + " امسح الكل</button></div></div>"
+        + '<div class="po-scrollhint" id="po-scrollhint">' + icon("file") + " في فروع تانية على الشمال — اسحب الجدول أفقيًا، أو استخدم عمود «المتاح» اللي بيفضل ثابت</div>"
+        + '<div class="po-mxwrap" id="po-mxwrap" tabindex="0"><table class="po-mx"><thead><tr><th class="po-item">الصنف</th>'
+        + PO.branches.map(function (b) { return "<th>" + esc(b) + "</th>"; }).join("")
+        + '<th class="po-stock">المتاح</th></tr></thead><tbody>'
+        + PO.items.map(function (it, ri) {
+          return '<tr><td class="po-item"><div class="po-item-in">'
+            + (it.img ? '<img class="po-thumb" src="' + esc(it.img) + '" alt="" loading="lazy">' : '<span class="po-thumb" style="display:grid;place-items:center;background:var(--bg);color:var(--muted);font-size:10px">—</span>')
+            + '<div class="po-item-txt"><div class="po-item-nm">' + esc(it.title || it.name || "—") + (it.product ? "" : ' <span class="po-unknown">(مش في الأصناف)</span>') + "</div>"
+            + '<div class="po-item-sk">' + esc(it.sku || it.asin || "") + "</div></div></div></td>"
+            + PO.branches.map(function (b) {
+              var v = it.cells[b];
+              if (!v) return '<td class="po-cell zero" data-r="' + ri + '" data-b="' + esc(b) + '">·</td>';
+              return '<td class="po-cell has" data-r="' + ri + '" data-b="' + esc(b) + '" title="اضغط تشوف أوامر الشراء">' + int(v) + "</td>";
+            }).join("")
+            + '<td class="po-stock">' + (it.stock === null ? '<span class="po-unknown">—</span>' : int(it.stock) + (it.short ? '<span class="po-short">ناقص</span>' : '<span class="po-ok">يكفي</span>')) + "</td></tr>";
+        }).join("")
+        + "</tbody><tfoot><tr><td class=\"po-item\">إجمالي كل فرع</td>"
+        + PO.branches.map(function (b) { return "<td>" + int((d.branch_totals || {})[b] || 0) + "</td>"; }).join("")
+        + '<td class="po-stock">' + int(PO.items.reduce(function (a, it) { return a + (it.stock || 0); }, 0)) + "</td></tr></tfoot></table></div>"
+        + '<div class="po-legend"><span>· = الفرع مش طالب الصنف ده</span><span>«ناقص» = المطلوب أكبر من المتاح</span><span>«—» = الصنف مش متطابق مع شاشة الأصناف</span></div>'
+        + "</div>";
+    }
+
+    if ((d.files || []).length) {
+      html += '<div class="card"><h3>الملفات المرفوعة (' + d.files.length + ')</h3><div class="po-files">'
+        + d.files.map(function (f) {
+          return '<div class="po-file" data-fh="' + esc(f.file_hash) + '">'
+            + '<div class="nm" title="' + esc(f.filename) + '">' + esc(f.filename) + '<div class="tiny muted">' + int(f.lines) + " سطر • " + int(f.po_count) + " PO • " + int(f.qty_total) + " وحدة" + (f.branch_source === "filename" ? " • الفرع من اسم الملف" : "") + "</div></div>"
+            + ((f.branches || []).length > 1
+              ? '<span class="tiny muted" style="flex:1 1 160px">' + (f.branches || []).map(function (b) { return esc(b); }).join(" • ") + "</span>"
+              : '<input class="input po-branch" value="' + esc(f.branch) + '" placeholder="اسم الفرع" aria-label="اسم الفرع"><button class="btn btn-sm po-save">حفظ الفرع</button>')
+            + '<button class="icon-btn po-del" title="مسح الملف">' + icon("trash") + "</button></div>";
+        }).join("") + "</div></div>";
+    }
+
+    root.innerHTML = html;
+    /* مؤشر السحب: بيظهر بس لو الجدول أوسع من الشاشة */
+    var wrap = $("#po-mxwrap"), hint = $("#po-scrollhint");
+    if (wrap && hint) {
+      var syncScroll = function () {
+        var more = wrap.scrollWidth - wrap.clientWidth > 8;
+        hint.classList.toggle("on", more);
+        wrap.classList.toggle("more", more && Math.abs(wrap.scrollLeft) < (wrap.scrollWidth - wrap.clientWidth) - 4);
+      };
+      syncScroll();
+      wrap.addEventListener("scroll", syncScroll);
+      window.addEventListener("resize", syncScroll);
+    }
+    if ($("#po-go")) $("#po-go").onclick = uploadPo;
+    if ($("#po-clear")) $("#po-clear").onclick = clearPo;
+    $$(".po-cell").forEach(function (td) {
+      td.onclick = function () { showPoCell(Number(td.dataset.r), td.dataset.b); };
+    });
+    $$(".po-file").forEach(function (row) {
+      var fh = row.dataset.fh;
+      var sv = row.querySelector(".po-save");
+      if (sv) sv.onclick = async function () {
+        var v = row.querySelector(".po-branch").value.trim();
+        if (!v) return toast("اكتب اسم الفرع", "err");
+        try { await api("amzPoSetBranch", { file_hash: fh, branch: v }); toast("اتحفظ اسم الفرع", "ok"); await loadPo(); }
+        catch (e) { toast(e.message || "تعذر الحفظ", "err"); }
+      };
+      row.querySelector(".po-del").onclick = async function () {
+        var okDel = await confirmDlg({ title: "مسح الملف", message: "هيتشال الملف ده وكل سطوره من أوامر الشراء. المخزون والفواتير مش هيتأثروا.", okText: "مسح", danger: true });
+        if (!okDel) return;
+        try { await api("amzPoDelete", { file_hash: fh }); toast("اتمسح", "ok"); await loadPo(); }
+        catch (e) { toast(e.message || "تعذر المسح", "err"); }
+      };
+    });
+  }
+
+  function showPoCell(ri, branch) {
+    var it = PO.items[ri];
+    if (!it) return;
+    var rows = (PO.byCell || {})[it.key + "|" + branch] || [];
+    if (!rows.length) return;
+    openSheet('<div class="sheet-head"><h3>' + esc(branch) + '</h3><button class="icon-btn" data-close>' + icon("x") + "</button></div>"
+      + '<p class="small">' + esc(it.title || it.name) + " — " + esc(it.sku || it.asin || "") + "</p>"
+      + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>رقم الـPO</th><th class="num">الكمية</th><th>تاريخ التسليم</th><th>الملف</th></tr></thead><tbody>'
+      + rows.map(function (l) { return "<tr><td class=\"ltr tiny\">" + esc(l.po || "—") + '</td><td class="num">' + int(l.qty) + "</td><td class=\"tiny\">" + esc(l.need_date || "—") + "</td><td class=\"tiny\">" + esc(l.filename || "") + "</td></tr>"; }).join("")
+      + "</tbody></table></div>");
+  }
+
+  async function uploadPo() {
+    var inp = $("#po-files"), st = $("#po-status"), out = $("#po-out"), go = $("#po-go");
+    var files = Array.prototype.slice.call((inp && inp.files) || []);
+    if (!files.length) return toast("اختار ملف أو أكتر", "err");
+    go.disabled = true;
+    var old = go.innerHTML;
+    var payload = [], bad = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      go.innerHTML = "بنقرا… (" + (i + 1) + "/" + files.length + ")";
+      try {
+        var r = await PoParser.parse(f, {
+          branches: (window.state && state.branches) || [],
+          vendorNos: ((window.state && state.customers) || []).map(function (c) { return c.vendor_no; }).filter(Boolean)
+        });
+        if (r.empty) throw new Error(r.message || "الملف سكان من غير نص");
+        if (!r.lines || !r.lines.length) throw new Error("مفيش بنود اتعرفت في الملف");
+        payload.push({
+          filename: f.name, po_no: r.po_no || "", branch: r.branch_name || r.branch_code || "",
+          lines: r.lines.map(function (l) { return { sku: l.barcode || "", name: l.name || "", qty: l.qty, unit: l.unit || "", need_date: r.date || "" }; })
+        });
+      } catch (e) { bad.push(f.name + ": " + (e.message || "متعذر القراءة")); }
+    }
+    if (!payload.length) {
+      go.disabled = false; go.innerHTML = old;
+      st.innerHTML = '<span class="badge bad">مفيش ملف اتقرأ</span> <span class="small">' + esc(bad.join(" • ")) + "</span>";
+      return;
+    }
+    go.innerHTML = "جارٍ الرفع…";
+    st.textContent = "";
+    try {
+      var r = await api("amzPoUpload", { files: payload });
+      out.innerHTML = '<div class="card" style="background:var(--bg)"><h3>نتيجة الرفع</h3>'
+        + '<div class="amz-mini" style="margin-bottom:8px"><span class="badge ok">اترفع ' + r.imported + '</span><span class="badge warn">مكرر ' + r.duplicates + '</span><span class="badge bad">فشل ' + r.failed + "</span></div>"
+        + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الملف</th><th>الـPO</th><th>الفرع</th><th>النتيجة</th><th class="num">سطور</th><th class="num">كمية</th></tr></thead><tbody>'
+        + (r.results || []).map(function (x) {
+          var badge = !x.ok ? '<span class="badge bad">فشل</span> <span class="tiny">' + esc(x.error || "") + "</span>"
+            : (x.duplicate ? '<span class="badge warn">مكرر — اتجاهل</span>' : '<span class="badge ok">اترفع</span>');
+          return '<tr><td class="tiny">' + esc(x.file) + '</td><td class="tiny ltr">' + esc(x.po || "—") + "</td><td class=\"tiny\">" + esc(x.branch || "—") + "</td><td class=\"small\">" + badge + '</td><td class="num">' + int(x.lines || 0) + '</td><td class="num">' + int(x.qty_total || 0) + "</td></tr>";
+        }).join("") + "</tbody></table></div>"
+        + (bad.length ? '<p class="tiny" style="color:var(--warn)">' + esc(bad.join(" • ")) + "</p>" : "")
+        + "</div>";
+      await loadPo();
+    } catch (e) {
+      st.innerHTML = '<span class="badge bad">الدفعة مرفوضة</span> <span class="small">' + esc(e.message || "خطأ") + "</span>";
+    } finally { go.disabled = false; go.innerHTML = old; }
+  }
+
+  async function clearPo() {
+    var okDel = await confirmDlg({ title: "مسح كل أوامر الشراء", message: "هيتشال كل أوامر الشراء المرفوعة. المخزون والفواتير مش هيتأثروا.", okText: "مسح", danger: true });
+    if (!okDel) return;
+    try { await api("amzPoClear", {}); toast("اتمسح", "ok"); await loadPo(); }
+    catch (e) { toast(e.message || "تعذر المسح", "err"); }
+  }
+
+  window.PO_VIEW = poView;
   window.AMAZON_VIEW = view;
   window.AMAZON_RELOAD = reload;
 })();
