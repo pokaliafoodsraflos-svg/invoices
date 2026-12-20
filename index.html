@@ -359,14 +359,29 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 }
 @media (min-width:900px){
   .sidebar{display:flex;flex-direction:column;width:250px;flex:0 0 250px;background:#fff;
-    border-inline-start:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;gap:4px}
-  .sidebar .brand{justify-content:flex-start;margin-bottom:18px}
+    border-inline-start:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;height:100dvh;
+    gap:4px;overflow:hidden}
+  .sidebar .brand{justify-content:flex-start;margin-bottom:10px;flex:0 0 auto}
+  /* قائمة التبويبات بتسكرول لوحدها: كل تاب بيوصل له، والفوتر مش بيغطي حاجة */
+  .sidebar .side-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;
+    gap:4px;padding-inline-end:4px;scrollbar-width:thin;scrollbar-color:#b9cfc6 transparent;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .sidebar .side-nav::-webkit-scrollbar{width:8px}
+  .sidebar .side-nav::-webkit-scrollbar-track{background:transparent}
+  .sidebar .side-nav::-webkit-scrollbar-thumb{background:#b9cfc6;border-radius:999px}
+  .sidebar .side-nav::-webkit-scrollbar-thumb:hover{background:#9dbab0}
+  /* ظل خفيف تحت القايمة = إشارة إن فيه تبويبات تحت، من غير ما نقصّ نص أي تبويب */
+  .sidebar{position:sticky}
+  .sidebar::after{content:"";position:absolute;inset-inline:12px;bottom:44px;height:22px;pointer-events:none;
+    background:linear-gradient(to top,#fff 20%,rgba(255,255,255,0));opacity:0;transition:opacity .18s}
+  .sidebar.nav-more::after{opacity:1}
+  .sidebar .side-nav .nav-item{flex:0 0 auto}
   .sidebar .nav-item{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 12px;border-radius:12px;
     color:var(--ink);font-weight:700;font-size:14px}
   .sidebar .nav-item svg{width:21px;height:21px;color:var(--muted)}
   .sidebar .nav-item.active{background:var(--accent-soft);color:var(--accent-dark)}
   .sidebar .nav-item.active svg{color:var(--accent)}
-  .sidebar .side-foot{margin-top:auto;font-size:11.5px;color:var(--muted);padding:8px 12px}
+  .sidebar .side-foot{margin-top:0;flex:0 0 auto;font-size:11.5px;color:var(--muted);padding:8px 12px 2px;border-top:1px solid var(--line)}
   .bottomnav{display:none}
   .save-bar{position:static;bottom:auto;background:transparent;border-top:0;padding:0}
   .content{padding:20px 22px 40px}
@@ -2431,12 +2446,32 @@ function renderNav(active) {
   sb.innerHTML = `<div class="brand"><img class="brand-logo" src="${LOGO}" alt="">
       <div><div class="brand-name" style="font-size:16px">${esc(state.settings.company_name || "بوكاليا فودز")}</div>
       <div class="tiny muted">${esc(state.settings.company_name_en || "Pokalia Foods")}</div></div></div>
-    ${[{ id: "dashboard", label: "الرئيسية", icon: "home" }, { id: "invoices", label: "الفواتير", icon: "invoice" }, { id: "new", label: "فاتورة جديدة", icon: "plus" }, { id: "customers", label: "العملاء", icon: "users" }]
-      .concat(MORE_ITEMS).map(n => `<a class="nav-item ${active === n.id ? "active" : ""}" href="#/${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join("")}
+    <div class="side-nav" id="side-nav">${[{ id: "dashboard", label: "الرئيسية", icon: "home" }, { id: "invoices", label: "الفواتير", icon: "invoice" }, { id: "new", label: "فاتورة جديدة", icon: "plus" }, { id: "customers", label: "العملاء", icon: "users" }]
+      .concat(MORE_ITEMS).map(n => `<a class="nav-item ${active === n.id ? "active" : ""}" href="#/${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join("")}</div>
     <div class="side-foot">${IS_DEMO ? "وضع تجريبي" : "متصل بالسيرفر"} • إصدار ${CONFIG.VERSION}</div>`;
+  syncSideNav();
+  const sn = $("#side-nav");
+  if (sn) {
+    sn.addEventListener("scroll", () => {
+      const more = sn.scrollHeight - sn.clientHeight - sn.scrollTop > 4;
+      sn.classList.toggle("more", more);
+      const s2 = $("#sidebar"); if (s2) s2.classList.toggle("nav-more", more);
+    });
+    const act = sn.querySelector(".nav-item.active");
+    if (act && act.offsetTop + act.offsetHeight > sn.clientHeight + sn.scrollTop) sn.scrollTop = act.offsetTop + act.offsetHeight - sn.clientHeight + 6;
+  }
   const fab = $("#fab-new"); if (fab) fab.onclick = () => { location.hash = "#/new"; };
   const nm = $("#nav-more"); if (nm) nm.onclick = openMenu;
   $("#btn-menu").onclick = openMenu;
+}
+
+function syncSideNav() {
+  const nav = $("#side-nav");
+  if (!nav) return;
+  const more = nav.scrollHeight - nav.clientHeight > 4;
+  nav.classList.toggle("more", more);
+  const sb = $("#sidebar");
+  if (sb) sb.classList.toggle("nav-more", more);
 }
 
 function openMenu() {
