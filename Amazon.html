@@ -50,19 +50,27 @@
 .amz-range{font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;text-align:center;font-size:14px;margin:8px 0}
 /* أوامر الشراء: مصفوفة الأصناف × الفروع */
 .po-mxwrap{overflow:auto;-webkit-overflow-scrolling:touch;max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-.po-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;min-width:520px}
-.po-mx th,.po-mx td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
-.po-mx thead th{position:sticky;top:0;background:var(--accent-soft);color:var(--accent-dark);font-size:12px;z-index:2}
-.po-mx th.po-item,.po-mx td.po-item{position:sticky;inset-inline-start:0;background:var(--card);text-align:start;z-index:1;min-width:190px;max-width:230px;white-space:normal}
+.po-mx.po-fixed{table-layout:fixed}
+.po-mx.po-fixed th.po-item,.po-mx.po-fixed td.po-item{width:auto;min-width:0;max-width:none}
+.po-mx thead th[data-b]{cursor:pointer}
+.po-mx{--po-item-w:186px;--po-total-w:74px;border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;min-width:0}
+.po-mx th,.po-mx td{padding:6px 5px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.po-mx thead th{position:sticky;top:0;background:var(--accent-soft);color:var(--accent-dark);font-size:10.5px;letter-spacing:-.3px;z-index:2;padding:7px 3px;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+.po-mx th.po-item,.po-mx td.po-item{position:sticky;inset-inline-start:0;background:var(--card);text-align:start;z-index:1;width:var(--po-item-w);min-width:var(--po-item-w);max-width:var(--po-item-w);white-space:normal}
 .po-mx thead th.po-item{z-index:3;background:var(--accent-soft)}
 .po-mx tbody tr:nth-child(even) td.po-item{background:#fafcfb}
+.po-mx th.po-total,.po-mx td.po-total{position:sticky;inset-inline-start:var(--po-item-w);width:var(--po-total-w);min-width:var(--po-total-w);background:#f2f8f5;font-weight:800;border-inline-start:1px solid var(--line);border-inline-end:1px solid var(--line);z-index:1;font-variant-numeric:tabular-nums}
+.po-mx thead th.po-total{z-index:3;background:var(--accent-soft)}
+.po-mx tbody tr:nth-child(even) td.po-total{background:#edf5f1}
 .po-mx td.po-cell{cursor:pointer;font-variant-numeric:tabular-nums}
 .po-mx td.po-cell.has{background:#eef7f2;font-weight:700}
 .po-mx td.po-cell.zero{color:#bbb}
-.po-mx td.po-stock{position:sticky;inset-inline-end:0;background:var(--card);font-weight:800;border-inline-start:1px solid var(--line);z-index:1}
+.po-mx td.po-stock{position:sticky;inset-inline-end:0;background:var(--card);font-weight:800;border-inline-start:1px solid var(--line);z-index:1;white-space:normal}
 .po-mx thead th.po-stock{z-index:3;background:var(--accent-soft)}
 .po-mx tfoot td{position:sticky;bottom:0;background:#f4f8f6;font-weight:800;border-top:2px solid var(--line)}
-.po-mx tfoot td.po-item{background:#f4f8f6}
+.po-mx tfoot td.po-item,.po-mx tfoot td.po-total{background:#f4f8f6}
+.po-mx tfoot td.po-item{z-index:1}
+.po-mx tfoot td.po-total{z-index:1}
 .po-item-in{display:flex;align-items:center;gap:8px;min-width:0}
 .po-thumb{width:36px;height:36px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:0 0 auto}
 .po-item-txt{min-width:0}
@@ -79,10 +87,13 @@
 .po-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:8px}
 .po-scrollhint{display:none;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--accent-dark);background:var(--accent-soft);border-radius:10px;padding:7px 10px;margin-bottom:8px}
 .po-scrollhint.on{display:flex}
+/* أي أيقونة جوه شاشة أوامر الشراء بعرض وارتفاع ثابتين — من غير كده الـSVG بيتمدد ويغطي الشاشة */
+.po-scrollhint svg{width:16px;height:16px;flex:0 0 auto}
+.po-mx svg,.po-files svg{width:16px;height:16px;flex:0 0 auto}
 .po-mxwrap{position:relative}
 .po-mxwrap::after{content:"";position:absolute;top:0;bottom:0;inset-inline-start:0;width:26px;pointer-events:none;background:linear-gradient(to var(--fade-dir,right),rgba(0,0,0,.10),rgba(0,0,0,0));opacity:0;transition:opacity .2s}
 .po-mxwrap.more::after{opacity:1}
-@media (max-width:640px){.po-mx th.po-item,.po-mx td.po-item{min-width:150px;max-width:160px}.po-thumb{width:30px;height:30px}}
+@media (max-width:640px){.po-mx{--po-item-w:150px;--po-total-w:62px}.po-mx th.po-item,.po-mx td.po-item{min-width:var(--po-item-w);max-width:var(--po-item-w)}.po-thumb{width:30px;height:30px}}
 @media (max-width:820px){
   .amz-check{display:block}
   .amz-check thead{display:none}
@@ -1048,6 +1059,97 @@
     PO.branches = (d.branches || []).slice();
   }
 
+
+  function syncPoHint() {
+    var wrap = $("#po-mxwrap"), hint = $("#po-scrollhint");
+    if (!wrap || !hint) return;
+    var more = wrap.scrollWidth - wrap.clientWidth > 8;
+    hint.classList.toggle("on", more);
+    wrap.classList.toggle("more", more && Math.abs(wrap.scrollLeft) < (wrap.scrollWidth - wrap.clientWidth) - 4);
+  }
+
+  function fitPo() {
+    var wrap = $("#po-mxwrap");
+    if (!wrap) return;
+    var tbl = wrap.querySelector(".po-mx");
+    if (!tbl) return;
+    var ths = [].slice.call(tbl.querySelectorAll("thead th"));
+    if (ths.length < 3) { syncPoHint(); return; }
+    tbl.classList.remove("po-fixed");
+    tbl.style.removeProperty("--po-item-w");
+    var nat = ths.map(function (th) { return Math.round(th.getBoundingClientRect().width); });
+    var avail = wrap.clientWidth;
+    var n = nat.length;
+    var branchIdx = [];
+    for (var i = 2; i < n - 1; i++) branchIdx.push(i);
+    var sumNat = nat.reduce(function (a, b) { return a + b; }, 0);
+    var over = sumNat - avail;
+    if (over > 2 && branchIdx.length) {
+      /* الزيادة تتاكل الأول من عمود الصنف (لحد 148) وبعده الثابتين — عشان أسماء الفروع تفضل كاملة */
+      var itemW0 = nat[0], totalW0 = nat[1], stockW0 = nat[n - 1];
+      var take = Math.min(over, Math.max(0, itemW0 - 140));
+      itemW0 -= take; over -= take;
+      take = Math.min(over, Math.max(0, totalW0 - 58));
+      totalW0 -= take; over -= take;
+      take = Math.min(over, Math.max(0, stockW0 - 58));
+      stockW0 -= take; over -= take;
+      var fixedSum = itemW0 + totalW0 + stockW0;
+      var room = Math.max(avail - fixedSum - 8, branchIdx.length * 54);
+      var branchNat = branchIdx.reduce(function (a, j) { return a + nat[j]; }, 0) || 1;
+      var scale = room / branchNat;
+      var widths = nat.slice();
+      widths[0] = itemW0; widths[1] = totalW0; widths[n - 1] = stockW0;
+      branchIdx.forEach(function (j) { widths[j] = Math.max(54, Math.floor(nat[j] * scale)); });
+      var guard = 0;
+      while (widths.reduce(function (a, b) { return a + b; }, 0) > avail && guard++ < 3000) {
+        var big = branchIdx.slice().sort(function (a, b) { return widths[b] - widths[a]; })[0];
+        if (widths[big] <= 54) break;
+        widths[big]--;
+      }
+      tbl.classList.add("po-fixed");
+      var cg = tbl.querySelector("colgroup");
+      var colEls = cg ? [].slice.call(cg.children) : [];
+      var apply = function () { colEls.forEach(function (c, k) { if (widths[k]) c.style.width = widths[k] + "px"; }); };
+      apply();
+      /* الحدود بتزيد عرض بسيط عن الحساب — نقيس ونظبط لحد ما الجدول يدخل فعلاً */
+      var excess = Math.round(tbl.getBoundingClientRect().width - avail);
+      if (excess > 0) {
+        var shrinkable = branchIdx.filter(function (j) { return widths[j] > 54; });
+        shrinkable.forEach(function (j) { widths[j] = Math.max(54, widths[j] - Math.ceil(excess * (widths[j] / branchNat))); });
+        apply();
+        var guard2 = 0;
+        while (tbl.getBoundingClientRect().width > avail && guard2++ < 60) {
+          var big2 = branchIdx.slice().sort(function (a, b) { return widths[b] - widths[a]; })[0];
+          if (widths[big2] <= 54) break;
+          widths[big2]--;
+          apply();
+        }
+      }
+    }
+    var itemW = Math.round(ths[0].getBoundingClientRect().width);
+    if (itemW > 0) tbl.style.setProperty("--po-item-w", itemW + "px");
+    syncPoHint();
+  }
+
+  function poBranchSheet(branch) {
+    var rows = [];
+    Object.keys(PO.byCell || {}).forEach(function (k) {
+      if (k.split("|")[1] !== branch) return;
+      (PO.byCell[k] || []).forEach(function (l) { rows.push(l); });
+    });
+    var tot = rows.reduce(function (a, l) { return a + num(l.qty); }, 0);
+    var pos = {};
+    rows.forEach(function (l) { if (l.po) pos[l.po] = 1; });
+    openSheet('<div class="sheet-head"><h3>' + esc(branch) + '</h3><button class="icon-btn" data-close>' + icon("x") + "</button></div>"
+      + '<div class="amz-mini" style="margin-bottom:8px"><span class="badge ok">' + int(Object.keys(pos).length) + " PO</span>"
+      + '<span class="badge ok">' + int(rows.length) + " سطر</span>"
+      + '<span class="badge ok">' + int(tot) + " وحدة</span></div>"
+      + '<div class="amz-tablewrap"><table class="amz-table"><thead><tr><th>الصنف</th><th class="num">الكمية</th><th>رقم الـPO</th><th>الملف</th></tr></thead><tbody>'
+      + rows.map(function (l) {
+        return '<tr><td class="tiny">' + esc(l.name || l.sku || "—") + '</td><td class="num">' + int(l.qty) + '</td><td class="tiny ltr">' + esc(l.po || "—") + '</td><td class="tiny">' + esc(l.filename || "") + "</td></tr>";
+      }).join("") + "</tbody></table></div>");
+  }
+
   function renderPo() {
     var root = $("#po-root");
     if (!root) return;
@@ -1068,15 +1170,18 @@
         + '<span class="badge ok">' + int(d.branches.length) + " فرع</span>"
         + '<span class="badge ok">' + int(d.qty_total) + " وحدة</span>"
         + '<button class="btn btn-sm btn-ghost" id="po-clear">' + icon("trash") + " امسح الكل</button></div></div>"
-        + '<div class="po-scrollhint" id="po-scrollhint">' + icon("file") + " في فروع تانية على الشمال — اسحب الجدول أفقيًا، أو استخدم عمود «المتاح» اللي بيفضل ثابت</div>"
-        + '<div class="po-mxwrap" id="po-mxwrap" tabindex="0"><table class="po-mx"><thead><tr><th class="po-item">الصنف</th>'
-        + PO.branches.map(function (b) { return "<th>" + esc(b) + "</th>"; }).join("")
+        + '<div class="po-scrollhint" id="po-scrollhint">' + icon("file") + " في فروع تانية — اسحب الجدول أفقيًا. عمود «الإجمالي» و«المتاح» بيفضلوا ثابتين</div>"
+        + '<div class="po-mxwrap" id="po-mxwrap" tabindex="0"><table class="po-mx"><colgroup><col class="po-c-item"><col class="po-c-total">'
+        + PO.branches.map(function () { return "<col>"; }).join("") + '<col class="po-c-stock"></colgroup><thead><tr><th class="po-item">الصنف</th>'
+        + '<th class="po-total" title="إجمالي المطلوب من الصنف في كل الفروع">الإجمالي</th>'
+        + PO.branches.map(function (b) { return '<th data-b="' + esc(b) + '" title="' + esc(b) + '">' + esc(b) + "</th>"; }).join("")
         + '<th class="po-stock">المتاح</th></tr></thead><tbody>'
         + PO.items.map(function (it, ri) {
           return '<tr><td class="po-item"><div class="po-item-in">'
             + (it.img ? '<img class="po-thumb" src="' + esc(it.img) + '" alt="" loading="lazy">' : '<span class="po-thumb" style="display:grid;place-items:center;background:var(--bg);color:var(--muted);font-size:10px">—</span>')
             + '<div class="po-item-txt"><div class="po-item-nm">' + esc(it.title || it.name || "—") + (it.product ? "" : ' <span class="po-unknown">(مش في الأصناف)</span>') + "</div>"
             + '<div class="po-item-sk">' + esc(it.sku || it.asin || "") + "</div></div></div></td>"
+            + '<td class="po-total">' + int(it.total) + "</td>"
             + PO.branches.map(function (b) {
               var v = it.cells[b];
               if (!v) return '<td class="po-cell zero" data-r="' + ri + '" data-b="' + esc(b) + '">·</td>';
@@ -1085,6 +1190,7 @@
             + '<td class="po-stock">' + (it.stock === null ? '<span class="po-unknown">—</span>' : int(it.stock) + (it.short ? '<span class="po-short">ناقص</span>' : '<span class="po-ok">يكفي</span>')) + "</td></tr>";
         }).join("")
         + "</tbody><tfoot><tr><td class=\"po-item\">إجمالي كل فرع</td>"
+        + '<td class="po-total">' + int(PO.items.reduce(function (a, it) { return a + (it.total || 0); }, 0)) + "</td>"
         + PO.branches.map(function (b) { return "<td>" + int((d.branch_totals || {})[b] || 0) + "</td>"; }).join("")
         + '<td class="po-stock">' + int(PO.items.reduce(function (a, it) { return a + (it.stock || 0); }, 0)) + "</td></tr></tfoot></table></div>"
         + '<div class="po-legend"><span>· = الفرع مش طالب الصنف ده</span><span>«ناقص» = المطلوب أكبر من المتاح</span><span>«—» = الصنف مش متطابق مع شاشة الأصناف</span></div>'
@@ -1104,18 +1210,18 @@
     }
 
     root.innerHTML = html;
-    /* مؤشر السحب: بيظهر بس لو الجدول أوسع من الشاشة */
-    var wrap = $("#po-mxwrap"), hint = $("#po-scrollhint");
-    if (wrap && hint) {
-      var syncScroll = function () {
-        var more = wrap.scrollWidth - wrap.clientWidth > 8;
-        hint.classList.toggle("on", more);
-        wrap.classList.toggle("more", more && Math.abs(wrap.scrollLeft) < (wrap.scrollWidth - wrap.clientWidth) - 4);
-      };
-      syncScroll();
-      wrap.addEventListener("scroll", syncScroll);
-      window.addEventListener("resize", syncScroll);
+    /* الجدول بيدخل الشاشة: لو الأعمدة أوسع من المتاح بنوزّع العرض بالتساوي النسبي
+       بدل ما نرمي المستخدم على سكرول. التلميح بيظهر بس لو لسه فيه سكرول. */
+    fitPo();
+    if (!PO.bound) {
+      PO.bound = true;
+      window.addEventListener("resize", function () { if ($("#po-mxwrap")) fitPo(); });
+      var wr = $("#po-mxwrap");
+      if (wr) wr.addEventListener("scroll", syncPoHint);
     }
+    $$(".po-mx thead th[data-b]").forEach(function (th) {
+      th.onclick = function () { poBranchSheet(th.dataset.b); };
+    });
     if ($("#po-go")) $("#po-go").onclick = uploadPo;
     if ($("#po-clear")) $("#po-clear").onclick = clearPo;
     $$(".po-cell").forEach(function (td) {
