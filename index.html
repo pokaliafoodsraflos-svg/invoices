@@ -558,6 +558,12 @@ body.has-savebar #toasts{bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px
 .st-period{flex-wrap:nowrap}
 .st-detail{width:100%}
 .st-detail button{flex:1}
+.doc-files{margin-top:4px}
+.doc-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px dashed var(--line)}
+.doc-file:last-child{border-bottom:0}
+.doc-file .nm{flex:1 1 220px;min-width:0;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.doc-file .tiny{margin-top:2px;font-weight:400}
+.doc-file .btn{width:auto;padding:6px 12px;min-height:0;height:auto;font-size:12.5px}
 </style>
 </head>
 <body>
@@ -993,8 +999,15 @@ const PoParser = (function () {
       .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
       .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
   }
+  /* بعض ملفات أمر الشراء بتيجي بخط مدمج خريطته غلط: شوية حروف عربية بتطلع
+     يونانية أو رموز (ش ← η، لا ← ϻ، ل ← Ϲ، ء ← ˯، خ ← Φ، ن ← ϥ، ي ← ϰ).
+     الحروف دي مستحيل تكون في نص عربي، فبنرجّعها لحرفها الصح. */
+  const GLYPH_FIX = { "\u03B7": "ش", "\u03FB": "لا", "\u03F9": "ل", "\u02EF": "ء", "\u03A6": "خ", "\u03E5": "ن", "\u03F0": "ي" };
+  function fixGlyphs(s) {
+    return String(s).replace(/[\u03B7\u03FB\u03F9\u02EF\u03A6\u03E5\u03F0]/g, c => GLYPH_FIX[c] || c);
+  }
   function clean(s) {
-    return normDigits(s).replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+    return fixGlyphs(normDigits(s)).replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
   }
   function toNum(s) {
     const t = clean(s).replace(/[,%٪]/g, "").replace(/,/g, "");
@@ -1169,13 +1182,24 @@ const PoParser = (function () {
           line.total = toNum((byCol.total || []).join(""));
           const words = dr.row.items.filter(it => hasLetter(it.str));
           line.unit = (words.filter(w => UNIT_WORDS.test(w.str)).map(w => w.str)[0]) || "";
-          line.name = words.filter(w => !UNIT_WORDS.test(w.str)).map(w => w.str).join(" ").trim();
+          /* الاسم = كل حاجة في عمود الصنف: حروف، وأرقام قصيرة زي الوزن (230، 8، 110)
+             — من غير أرقام أعمدة الكمية/السعر/الإجمالي/الضريبة */
+          const nameParts = dr.row.items.filter(it => {
+            if (UNIT_WORDS.test(it.str)) return false;
+            const k = colOf(det.cols, it.x);
+            if (k && k !== "name") return false;
+            return hasLetter(it.str) || /^\d{1,4}$/.test(it.str);
+          });
+          const np = nameParts.length ? nameParts : words.filter(w => !UNIT_WORDS.test(w.str));
+          /* ترتيب القراءة العربي: من اليمين للشمال (x تنازلي) — الوزن بيلاقي مكانه في آخر الاسم */
+          line.name = np.slice().sort((a, b) => b.x - a.x).map(w => w.str).join(" ").trim();
           // اسم ملفوف على سطر تاني: صف فيه حروف (ومفيهوش باركود) بين الصف ده واللي بعده
           rows.forEach(r2 => {
             if (r2 === dr.row) return;
             if (r2.y < dr.row.y - 3 && r2.y >= dr.row.y - 30 && r2.y > nextY + 3 && !r2.items.some(it => /^\d{10,14}$/.test(it.str) || /\d{1,3},\d{3}/.test(it.str) || /^\d{5,}$/.test(it.str))) {
               const frag = r2.items.filter(it => !UNIT_WORDS.test(it.str) && (hasLetter(it.str) || /^\d{1,4}$/.test(it.str)));
-              if (frag.length) line.name = (line.name + " " + frag.map(f => f.str).join(" ")).trim();
+              /* الجزء اللي نزل سطر تاني (زي «8 جم») بيتقرا بترتيب القراءة العربي: من اليمين للشمال */
+              if (frag.length) line.name = (line.name + " " + frag.slice().reverse().map(f => f.str).join(" ")).trim();
             }
           });
         }
@@ -2053,6 +2077,101 @@ const Mock = {
       case "rmPinStatus": case "rmPinUnlock": case "rmPinSet": case "rmPinChange": return recipeDemoAuth(action, p);
       case "rmList": case "rmImport": case "rmMove": case "rmPackagingCreate": case "rmPackagingThreshold":
       case "rmRecipeGet": case "rmRecipeSave": case "rmRecipeCalc": case "rmRecipeFamilyImport": case "rmRecipePackagingSave": return rmDemo(action, p, this);
+      case "saveDoc": {
+        const pages = (p.pages || []).filter(x => x && x.data);
+        if (!pages.length) err("مفيش صفحات");
+        if (!String(p.title || "").trim()) err("اكتب اسم المستند");
+        db.docs = db.docs || []; db.docPages = db.docPages || []; db.docCats = db.docCats || ["استلامات", "إيصالات", "شيكات", "تفويضات", "سجل", "بطاقة ضريبية"];
+        const catName = p.category || p.category_name || "استلامات";
+        if (db.docCats.indexOf(catName) < 0) db.docCats.push(catName);
+        const inv = (db.invoices || []).find(i => String(i.id) === String(p.invoice_id));
+        const docId = "doc-" + Date.now();
+        const doc = { id: docId, title: String(p.title).trim(), category_name: catName, category_id: catName,
+          invoice_id: p.invoice_id || "", invoice_no: (inv && inv.invoice_no) || "", customer_id: p.customer_id || "",
+          pages: pages.length, note: p.note || "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        db.docs.push(doc);
+        pages.forEach((pg, i) => db.docPages.push({ id: "pg-" + docId + "-" + i, doc_id: docId, page_no: i + 1, data: pg.data, w: pg.w, h: pg.h }));
+        Mock.save();
+        return ok({ doc: doc });
+      }
+      case "docsList": {
+        db.docs = db.docs || []; db.docCats = db.docCats || ["استلامات", "إيصالات", "شيكات", "تفويضات", "سجل", "بطاقة ضريبية"];
+        const q = String(p.q || "").trim();
+        const rows = db.docs.filter(d =>
+          (!p.category_name || d.category_name === p.category_name) &&
+          (!p.invoice_id || String(d.invoice_id) === String(p.invoice_id)) &&
+          (!q || String(d.title).indexOf(q) > -1));
+        return ok({ docs: rows, categories: db.docCats.map((n, i) => ({ id: n, name: n, sort: i })) });
+      }
+      case "docImage": {
+        db.docPages = db.docPages || [];
+        const pg = db.docPages.find(x => (p.page_id && x.id === p.page_id) || (p.doc_id && String(x.doc_id) === String(p.doc_id) && x.page_no === (p.page_no || 1)));
+        if (!pg) err("مفيش صفحة");
+        return ok({ id: pg.id, page_no: pg.page_no, mime: "image/jpeg", base64: pg.data || "" });
+      }
+      case "docRename": {
+        db.docs = db.docs || [];
+        const d = db.docs.find(x => x.id === p.id);
+        if (!d) err("المستند مش موجود");
+        d.title = String(p.title || "").trim(); d.updated_at = new Date().toISOString();
+        Mock.save();
+        return ok({ title: d.title });
+      }
+      case "docDelete": {
+        db.docs = db.docs || []; db.docPages = db.docPages || [];
+        db.docs = db.docs.filter(x => x.id !== p.id);
+        db.docPages = db.docPages.filter(x => x.doc_id !== p.id);
+        Mock.save();
+        return ok({ removed: 1 });
+      }
+      case "docCats": {
+        db.docCats = db.docCats || ["استلامات", "إيصالات", "شيكات", "تفويضات", "سجل", "بطاقة ضريبية"];
+        return ok({ categories: db.docCats.map((n, i) => ({ id: n, name: n, sort: i })) });
+      }
+      case "docCatSave": {
+        db.docCats = db.docCats || ["استلامات", "إيصالات", "شيكات", "تفويضات", "سجل", "بطاقة ضريبية"];
+        const nm = String(p.name || "").trim();
+        if (!nm) err("اكتب اسم التصنيف");
+        if (db.docCats.indexOf(nm) < 0) db.docCats.push(nm);
+        Mock.save();
+        return ok({ id: nm, name: nm });
+      }
+      case "saveReceipt": {
+        const data = String(p.data || "").replace(/^data:[^,]*,/, "");
+        if (!data) err("مفيش صورة مرفوعة");
+        db.receipts = db.receipts || [];
+        const inv = (db.invoices || []).find(i => String(i.id) === String(p.invoice_id));
+        if (p.invoice_id && !inv) err("الفاتورة مش موجودة");
+        const rid = p.receipt_id || ("rcpt-" + Date.now() + "-" + Math.floor(Math.random() * 999));
+        const row = {
+          id: "r" + db.receipts.length + "-" + Date.now(), receipt_id: rid, page_no: 1,
+          customer_id: (inv && inv.customer_id) || String(p.customer_id || ""),
+          invoice_id: p.invoice_id || "", invoice_no: (inv && inv.invoice_no) || "",
+          date: new Date().toISOString().slice(0, 10), file_id: "demo-" + rid,
+          view_url: "", thumb_url: "", source: p.source || "camera", note: p.note || "",
+          created_at: new Date().toISOString(), _data: data
+        };
+        db.receipts.push(row); Mock.save();
+        return ok({ receipt: row });
+      }
+      case "receiptsList": {
+        db.receipts = db.receipts || [];
+        const rows = db.receipts.filter(r => p.invoice_id ? String(r.invoice_id) === String(p.invoice_id) : (p.customer_id ? String(r.customer_id) === String(p.customer_id) : true));
+        return ok({ receipts: rows.map(r => Object.assign({}, r, { _data: undefined })) });
+      }
+      case "receiptImage": {
+        db.receipts = db.receipts || [];
+        const r = db.receipts.find(x => String(x.id) === String(p.id) || (p.file_id && String(x.file_id) === String(p.file_id)));
+        if (!r) err("مفيش ورقة استلام بالمعرّف ده");
+        return ok({ id: r.id, mime: "image/jpeg", base64: r._data || "" });
+      }
+      case "deleteReceipt": {
+        db.receipts = db.receipts || [];
+        const before = db.receipts.length;
+        db.receipts = db.receipts.filter(x => String(x.id) !== String(p.id));
+        Mock.save();
+        return ok({ removed: before - db.receipts.length });
+      }
       case "uploadProductImage": {
         const data = String(p.data || "").replace(/^data:[^,]*,/, "");
         if (!data) err("مفيش صورة مرفوعة");
@@ -2423,6 +2542,7 @@ const MORE_ITEMS = [
   { id: "planner", label: "مخطط الإنتاج", icon: "chart" },
   { id: "rawmaterials", label: "مخزن المواد الخام", icon: "stock" },
   { id: "po", label: "أوامر شراء", icon: "file" },
+  { id: "docs", label: "مساندات الشركة", icon: "file" },
   { id: "amazon-eg", label: "أمازون مصر", icon: "amz" },
   { id: "amazon-us", label: "أمازون أمريكا", icon: "amz" },
   { id: "subsidiary", label: "النظام الفرعي", icon: "sub" },
@@ -2433,7 +2553,7 @@ const MORE_ITEMS = [
   { id: "reports", label: "التقارير", icon: "chart" },
   { id: "settings", label: "الإعدادات", icon: "settings" }
 ];
-const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي", rawmaterials: "مخزن المواد الخام", recipe: "ريسيبي", planner: "مخطط الإنتاج", quote: "عرض سعر", po: "أوامر شراء", "amazon-eg": "أمازون مصر", "amazon-us": "أمازون أمريكا" };
+const TITLES = { dashboard: "الرئيسية", invoices: "الفواتير", new: "فاتورة جديدة", customers: "العملاء", statement: "كشف حساب", products: "الأصناف", branches: "الفروع", stock: "حركة المخزون", reports: "التقارير", settings: "الإعدادات", view: "عرض الفاتورة", edit: "تعديل الفاتورة", subsidiary: "النظام الفرعي", rawmaterials: "مخزن المواد الخام", recipe: "ريسيبي", planner: "مخطط الإنتاج", quote: "عرض سعر", po: "أوامر شراء", docs: "مساندات الشركة", "amazon-eg": "أمازون مصر", "amazon-us": "أمازون أمريكا" };
 
 function renderNav(active) {
   const bn = $("#bottomnav");
@@ -4292,6 +4412,270 @@ function mobDocHtml(inv, lines) {
     ${(s.terms || s.footer_note) ? `<p class="tiny muted center" style="margin:0 0 10px">${esc(s.terms || "")} ${esc(s.footer_note || "")}</p>` : ""}
   </div>`;
 }
+
+  /* =========================================================
+     أوراق الاستلام — تصوير الورقة وتنظيفها زي السكان
+     كله في المتصفح: اكتشاف حدود، تصحيح منظور، تبييض وتوحيد إضاءة.
+     مفيش أي مكتبة خارجية.
+     ========================================================= */
+  const ReceiptScan = (function () {
+    const OUT_MAX = 1600;
+
+    function loadImg(file) {
+      return new Promise((res, rej) => {
+        const url = URL.createObjectURL(file);
+        const im = new Image();
+        im.onload = () => { URL.revokeObjectURL(url); res(im); };
+        im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("تعذر قراءة الصورة")); };
+        im.src = url;
+      });
+    }
+
+    /* تخمين أولي لحدود الورقة: ألمع رقعة في الصورة، وأبعد 4 نقط على أقطارها */
+    function autoCorners(img) {
+      const W = 320, H = Math.max(1, Math.round(img.height * 320 / img.width));
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const g = cv.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, W, H);
+      const d = g.getImageData(0, 0, W, H).data;
+      let min = 255, max = 0;
+      const gray = new Uint8Array(W * H);
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        gray[p] = v; if (v < min) min = v; if (v > max) max = v;
+      }
+      const th = min + (max - min) * 0.5;
+      let tl = null, tr = null, br = null, bl = null, best = { tl: -1e9, tr: -1e9, br: -1e9, bl: -1e9 };
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (gray[y * W + x] < th) continue;
+          const s = x + y, df = x - y;
+          if (-s > best.tl) { best.tl = -s; tl = [x, y]; }
+          if (df > best.tr) { best.tr = df; tr = [x, y]; }
+          if (s > best.br) { best.br = s; br = [x, y]; }
+          if (-df > best.bl) { best.bl = -df; bl = [x, y]; }
+        }
+      }
+      if (!tl || !tr || !br || !bl) return null;
+      const k = img.width / W;
+      return [tl, tr, br, bl].map(p => ({ x: p[0] * k, y: p[1] * k }));
+    }
+
+    /* تحويل الوحدة (u,v) إلى داخل الشكل الرباعي — Heckbert */
+    function squareToQuad(p) {
+      const x0 = p[0].x, y0 = p[0].y, x1 = p[1].x, y1 = p[1].y, x2 = p[2].x, y2 = p[2].y, x3 = p[3].x, y3 = p[3].y;
+      const dx3 = x0 - x1 + x2 - x3, dy3 = y0 - y1 + y2 - y3;
+      if (Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) {
+        return [x1 - x0, x2 - x1, x0, y1 - y0, y2 - y1, y0, 0, 0];
+      }
+      const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2;
+      const den = dx1 * dy2 - dx2 * dy1;
+      const a13 = (dx3 * dy2 - dx2 * dy3) / den, a23 = (dx1 * dy3 - dx3 * dy1) / den;
+      return [x1 - x0 + a13 * x1, x3 - x0 + a23 * x3, x0,
+        y1 - y0 + a13 * y1, y3 - y0 + a23 * y3, y0, a13, a23];
+    }
+
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+    /* قص وتصحيح المنظور: بيرجع canvas بمقاس الورقة */
+    function warp(img, quad) {
+      let w = Math.max(dist(quad[0], quad[1]), dist(quad[3], quad[2]));
+      let h = Math.max(dist(quad[0], quad[3]), dist(quad[1], quad[2]));
+      const k = Math.min(1, OUT_MAX / Math.max(w, h));
+      w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k));
+
+      const sc = document.createElement("canvas");
+      sc.width = img.width; sc.height = img.height;
+      sc.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0);
+      const src = sc.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, img.width, img.height);
+      const sd = src.data, sw = img.width, sh = img.height;
+
+      const out = document.createElement("canvas"); out.width = w; out.height = h;
+      const octx = out.getContext("2d");
+      const oimg = octx.createImageData(w, h);
+      const od = oimg.data;
+      const m = squareToQuad(quad);
+
+      for (let py = 0; py < h; py++) {
+        const v = py / h;
+        for (let px = 0; px < w; px++) {
+          const u = px / w;
+          const den = m[6] * u + m[7] * v + 1;
+          const sx = (m[0] * u + m[1] * v + m[2]) / den;
+          const sy = (m[3] * u + m[4] * v + m[5]) / den;
+          const x0 = sx | 0, y0 = sy | 0;
+          const fx = sx - x0, fy = sy - y0;
+          const x1 = Math.min(sw - 1, x0 + 1), y1 = Math.min(sh - 1, y0 + 1);
+          const xx0 = Math.min(sw - 1, Math.max(0, x0)), yy0 = Math.min(sh - 1, Math.max(0, y0));
+          const i00 = (yy0 * sw + xx0) * 4, i10 = (yy0 * sw + x1) * 4, i01 = (y1 * sw + xx0) * 4, i11 = (y1 * sw + x1) * 4;
+          const o = (py * w + px) * 4;
+          for (let c = 0; c < 3; c++) {
+            const top = sd[i00 + c] * (1 - fx) + sd[i10 + c] * fx;
+            const bot = sd[i01 + c] * (1 - fx) + sd[i11 + c] * fx;
+            od[o + c] = top * (1 - fy) + bot * fy;
+          }
+          od[o + 3] = 255;
+        }
+      }
+      octx.putImageData(oimg, 0, 0);
+      return out;
+    }
+
+    /* تبييض الورقة وتوحيد الإضاءة: تقدير بياض كل بلوك من نسبة عالية من سطوعه */
+    function enhance(cv, opts) {
+      opts = opts || {};
+      const ctx = cv.getContext("2d", { willReadFrequently: true });
+      const w = cv.width, h = cv.height;
+      const im = ctx.getImageData(0, 0, w, h);
+      const d = im.data;
+      const TILE = 64, GX = Math.max(1, Math.ceil(w / TILE)), GY = Math.max(1, Math.ceil(h / TILE));
+      const gainR = new Float32Array(GX * GY), gainG = new Float32Array(GX * GY), gainB = new Float32Array(GX * GY);
+      for (let gy = 0; gy < GY; gy++) {
+        for (let gx = 0; gx < GX; gx++) {
+          const x0 = gx * TILE, y0 = gy * TILE, x1 = Math.min(w, x0 + TILE), y1 = Math.min(h, y0 + TILE);
+          const rs = [], gs = [], bs = [];
+          for (let y = y0; y < y1; y += 3) for (let x = x0; x < x1; x += 3) {
+            const i = (y * w + x) * 4; rs.push(d[i]); gs.push(d[i + 1]); bs.push(d[i + 2]);
+          }
+          const pct = arr => { if (!arr.length) return 255; arr.sort((a, b) => a - b); return arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.9))] || 255; };
+          const pr = pct(rs), pg = pct(gs), pb = pct(bs);
+          const k = (v) => Math.min(2.4, Math.max(0.7, 246 / Math.max(24, v)));
+          gainR[gy * GX + gx] = k(pr); gainG[gy * GX + gx] = k(pg); gainB[gy * GX + gx] = k(pb);
+        }
+      }
+      const sample = (arr, fx, fy) => {
+        const x = Math.min(GX - 1, Math.max(0, fx - 0.5)), y = Math.min(GY - 1, Math.max(0, fy - 0.5));
+        const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(GX - 1, x0 + 1), y1 = Math.min(GY - 1, y0 + 1);
+        const tx = x - x0, ty = y - y0;
+        const a = arr[y0 * GX + x0] * (1 - tx) + arr[y0 * GX + x1] * tx;
+        const b = arr[y1 * GX + x0] * (1 - tx) + arr[y1 * GX + x1] * tx;
+        return a * (1 - ty) + b * ty;
+      };
+      for (let y = 0; y < h; y++) {
+        const fy = (y / TILE) + 0.5;
+        for (let x = 0; x < w; x++) {
+          const fx = (x / TILE) + 0.5;
+          const i = (y * w + x) * 4;
+          let r = d[i] * sample(gainR, fx, fy), g = d[i + 1] * sample(gainG, fx, fy), b = d[i + 2] * sample(gainB, fx, fy);
+          r = Math.min(255, r); g = Math.min(255, g); b = Math.min(255, b);
+          if (opts.gray) { const v = 0.299 * r + 0.587 * g + 0.114 * b; const c = Math.min(255, Math.max(0, (v - 30) * 1.12)); r = g = b = c; }
+          d[i] = r; d[i + 1] = g; d[i + 2] = b;
+        }
+      }
+      ctx.putImageData(im, 0, 0);
+      return cv;
+    }
+
+    /* محرر الحدود: صورة + 4 نقط يسحبها */
+    function editor(img, quad, onDone, onCancel) {
+      const maxW = Math.min(window.innerWidth - 48, 640);
+      const k = Math.min(1, maxW / img.width);
+      const w = Math.round(img.width * k), h = Math.round(img.height * k);
+      let pts = quad.map(p => ({ x: p.x * k, y: p.y * k }));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      cv.style.cssText = "width:100%;height:auto;border-radius:12px;touch-action:none;display:block";
+      const g = cv.getContext("2d");
+      const draw = () => {
+        g.clearRect(0, 0, w, h);
+        g.drawImage(img, 0, 0, w, h);
+        g.save();
+        g.fillStyle = "rgba(0,0,0,.45)";
+        g.beginPath(); g.rect(0, 0, w, h);
+        g.moveTo(pts[0].x, pts[0].y); pts.slice(1).forEach(p => g.lineTo(p.x, p.y)); g.closePath();
+        g.fill("evenodd");
+        g.restore();
+        g.strokeStyle = "#22b07d"; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(pts[0].x, pts[0].y); pts.slice(1).forEach(p => g.lineTo(p.x, p.y)); g.closePath(); g.stroke();
+        pts.forEach(p => {
+          g.beginPath(); g.arc(p.x, p.y, 11, 0, Math.PI * 2);
+          g.fillStyle = "#fff"; g.fill(); g.strokeStyle = "#22b07d"; g.lineWidth = 3; g.stroke();
+        });
+      };
+      let drag = -1;
+      const pos = e => {
+        const r = cv.getBoundingClientRect();
+        const t = e.touches ? e.touches[0] : e;
+        return { x: (t.clientX - r.left) * (w / r.width), y: (t.clientY - r.top) * (h / r.height) };
+      };
+      const down = e => {
+        const p = pos(e);
+        let bi = -1, bd = 34;
+        pts.forEach((q, i) => { const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < bd) { bd = dd; bi = i; } });
+        if (bi >= 0) { drag = bi; e.preventDefault(); }
+      };
+      const move = e => {
+        if (drag < 0) return;
+        e.preventDefault();
+        const p = pos(e);
+        pts[drag] = { x: Math.max(0, Math.min(w, p.x)), y: Math.max(0, Math.min(h, p.y)) };
+        draw();
+      };
+      const up = () => { drag = -1; };
+      cv.addEventListener("pointerdown", down);
+      cv.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      cv.addEventListener("touchstart", down, { passive: false });
+      cv.addEventListener("touchmove", move, { passive: false });
+      cv.addEventListener("touchend", up);
+      draw();
+
+      openSheet(`<div class="sheet-head"><h3>حدود الورقة</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <p class="tiny muted" style="margin:0 0 8px">اسحب النقط الأربعة على أركان الورقة بالظبط. لو التخمين صح، دوس «تمام».</p>
+        <div id="rc-ed" style="position:relative"></div>
+        <div class="row sheet-foot" style="margin-top:10px;gap:8px">
+          <button class="btn btn-primary" id="rc-ok" style="flex:1">${icon("check")} تمام</button>
+          <button class="btn" id="rc-cancel">إلغاء</button>
+        </div>`);
+      $("#rc-ed").appendChild(cv);
+      $("#rc-ok").onclick = () => { closeOverlay(); onDone(pts.map(p => ({ x: p.x / k, y: p.y / k }))); };
+      $("#rc-cancel").onclick = () => { closeOverlay(); onCancel && onCancel(); };
+    }
+
+    /* المسار الكامل: اختيار صورة → حدود → قص وتنظيف → معاينة */
+    function open(opts) {
+      const inp = document.createElement("input");
+      inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
+      inp.onchange = async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        let img;
+        try { img = await loadImg(file); } catch (e) { return toast(e.message || "تعذر قراءة الصورة", "err"); }
+        const auto = autoCorners(img) || [
+          { x: img.width * 0.06, y: img.height * 0.06 }, { x: img.width * 0.94, y: img.height * 0.06 },
+          { x: img.width * 0.94, y: img.height * 0.94 }, { x: img.width * 0.06, y: img.height * 0.94 }
+        ];
+        const run = (quad) => {
+          toast("جارٍ تجهيز الورقة…", "");
+          setTimeout(() => {
+            let out;
+            try { out = enhance(warp(img, quad), { gray: !!opts.gray }); }
+            catch (e) { return toast("تعذر تجهيز الصورة", "err"); }
+            preview(out, () => editor(img, quad, run, () => open(opts)), () => opts.onSave(out));
+          }, 30);
+        };
+        editor(img, auto, run);
+      };
+      inp.click();
+    }
+
+    function preview(cv, onEdit, onSave) {
+      const maxW = Math.min(window.innerWidth - 48, 640);
+      openSheet(`<div class="sheet-head"><h3>ورقة الاستلام</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <div id="rc-prev" style="max-width:${maxW}px;margin:0 auto"></div>
+        <div class="row sheet-foot" style="margin-top:10px;gap:8px">
+          <button class="btn btn-primary" id="rc-save" style="flex:1">${icon("check")} حفظ الورقة</button>
+          <button class="btn" id="rc-edit">تعديل الحدود</button>
+        </div>`);
+      cv.style.cssText = "width:100%;height:auto;border-radius:12px;display:block;border:1px solid var(--line)";
+      $("#rc-prev").appendChild(cv);
+      $("#rc-save").onclick = () => { closeOverlay(); onSave(cv); };
+      $("#rc-edit").onclick = () => { closeOverlay(); onEdit(); };
+    }
+
+    return { open, autoCorners, warp, enhance };
+  })();
+
+  window.RECEIPT_SCAN = ReceiptScan;
 
 /* ---------- عرض الفاتورة ---------- */
 VIEWS.view = async function (view, id, autoPrint) {
@@ -8479,6 +8863,265 @@ VIEWS.po = async function (view) {
   }
 };
 VIEWS["amazon-eg"] = amzTab("EG");
+
+/* ---------- مستندات الفاتورة (ورقة الاستلام) ---------- */
+(function () {
+  const base = VIEWS.view;
+  VIEWS.view = async function (view, id, autoPrint) {
+    await base(view, id, autoPrint);
+    if (!view || !id) return;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h3>مستندات الفاتورة</h3>
+      <p class="small muted" style="margin:0 0 10px">صوّر ورقة الاستلام أو أي مستند على الفاتورة دي. البرنامج بيقص الورقة، يصحّح الميل، يفتّح الخلفية، ويحفظها في «مساندات الشركة» تحت تصنيف استلامات.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-primary btn-sm" id="rc-add">${icon("scan")} أضف مستند للفاتورة</button>
+        <label class="tiny muted row" style="gap:6px;align-items:center"><input type="checkbox" id="rc-gray"> أبيض وأسود</label>
+      </div>
+      <div id="rc-list" style="margin-top:10px"></div>`;
+    view.appendChild(card);
+    const list = () => {
+      const box = $("#rc-list");
+      if (!box) return;
+      box.innerHTML = '<span class="tiny muted">جارٍ التحميل…</span>';
+      api("docsList", { invoice_id: id }).then(r => {
+        const rows = (r && r.docs) || [];
+        if (!rows.length) { box.innerHTML = '<span class="tiny muted">لسه مفيش مستندات على الفاتورة دي.</span>'; return; }
+        box.innerHTML = '<div class="doc-files">' + rows.map(x =>
+          '<div class="doc-file" data-did="' + esc(x.id) + '">'
+          + '<div class="nm">' + esc(x.title) + '<div class="tiny muted">' + esc(x.category_name || "") + ' • ' + num(x.pages) + ' صفحة • ' + esc((x.created_at || "").replace("T", " ").slice(0, 16)) + '</div></div>'
+          + '<button class="btn btn-sm rc-open">عرض</button>'
+          + '<button class="btn btn-sm rc-pdf">PDF</button>'
+          + '<button class="icon-btn rc-del" title="مسح">' + icon("trash") + '</button></div>').join("") + '</div>';
+        box.querySelectorAll(".rc-open").forEach(b => { b.onclick = () => window.DOCS.open(b.closest(".doc-file").dataset.did); });
+        box.querySelectorAll(".rc-pdf").forEach(b => { b.onclick = () => window.DOCS.pdf(b.closest(".doc-file").dataset.did); });
+        box.querySelectorAll(".rc-del").forEach(b => {
+          b.onclick = async () => {
+            const did = b.closest(".doc-file").dataset.did;
+            const okDel = await confirmDlg({ title: "مسح المستند", message: "هيتشال من البرنامج ويتحول للمهملات في درايف. الفاتورة مش هتتأثر.", okText: "مسح", danger: true });
+            if (!okDel) return;
+            try { await api("docDelete", { id: did }); toast("اتمسح", "ok"); list(); }
+            catch (e) { toast(e.message || "تعذر المسح", "err"); }
+          };
+        });
+      }).catch(e => { box.innerHTML = '<span class="tiny" style="color:var(--warn)">' + esc(e.message || "تعذر التحميل") + '</span>'; });
+    };
+    const btn = $("#rc-add");
+    if (btn) btn.onclick = () => {
+      window.DOCS.capture({
+        gray: !!(document.getElementById("rc-gray") || {}).checked,
+        invoice_id: id,
+        category: "استلامات",
+        onSaved: list
+      });
+    };
+    list();
+  };
+})();
+  /* =========================================================
+     مساندات الشركة — مستندات بأسماء وتصنيفات وصفحات متعددة
+     كل الملفات خاصة، والـPDF بيتولّد في المتصفح بنفس كاتب الـPDF بتاع عروض الأسعار.
+     ========================================================= */
+  window.DOCS = (function () {
+    const S = { pages: [], opts: null, cats: [] };
+
+    function money0() { return ""; }
+
+    function start(opts) {
+      S.pages = []; S.opts = opts || {};
+      scanPage();
+    }
+
+    function scanPage() {
+      window.RECEIPT_SCAN.open({
+        gray: !!S.opts.gray,
+        onSave: (cv) => {
+          S.pages.push({ data: cv.toDataURL("image/jpeg", 0.82).split(",")[1], w: cv.width, h: cv.height });
+          session();
+        }
+      });
+    }
+
+    function session() {
+      const thumbs = S.pages.map((p, i) =>
+        `<div style="position:relative;flex:0 0 auto"><img src="data:image/jpeg;base64,${p.data}" style="width:74px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)" alt="">
+          <button class="icon-btn rc-rm" data-i="${i}" style="position:absolute;top:-6px;inset-inline-end:-6px;width:22px;height:22px;background:#fff;border:1px solid var(--line)">${icon("x")}</button></div>`).join("");
+      openSheet(`<div class="sheet-head"><h3>المستند (${S.pages.length} صفحة)</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <div class="row" style="gap:8px;overflow-x:auto;padding:4px 0">${thumbs}</div>
+        <div class="row sheet-foot" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="dc-more">${icon("plus")} صفحة تانية</button>
+          <button class="btn btn-primary" id="dc-next" style="flex:1">${icon("check")} الاسم والتصنيف</button>
+        </div>`);
+      $$("#ovl .rc-rm").forEach(b => {
+        b.onclick = () => { S.pages.splice(Number(b.dataset.i), 1); if (!S.pages.length) { closeOverlay(); scanPage(); } else session(); };
+      });
+      $("#dc-more").onclick = () => { closeOverlay(); scanPage(); };
+      $("#dc-next").onclick = () => { closeOverlay(); naming(); };
+    }
+
+    async function naming() {
+      let cats = [];
+      try { const r = await api("docCats", {}); cats = (r && r.categories) || []; } catch (e) { }
+      S.cats = cats;
+      const custs = (window.state && state.customers) || [];
+      const defName = "مستند " + new Date().toISOString().slice(0, 10);
+      const opts = cats.map(c => `<option value="${esc(c.id)}"${((S.opts.category || "") === c.name || c.name === "استلامات") ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      openSheet(`<div class="sheet-head"><h3>اسم المستند وتصنيفه</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <label class="field">الاسم على الدرايف<input class="input" id="dc-name" value="${esc(defName)}" maxlength="80"></label>
+        <label class="field">التصنيف<select class="select" id="dc-cat">${opts}</select></label>
+        <div class="row" style="gap:8px"><input class="input" id="dc-newcat" placeholder="تصنيف جديد…" style="flex:1"><button class="btn btn-sm" id="dc-addcat">إضافة</button></div>
+        <label class="field" style="margin-top:8px">العميل (اختياري)<select class="select" id="dc-cust"><option value="">— بدون —</option>${custs.map(c => `<option value="${esc(c.id)}"${S.opts.customer_id === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+        <label class="field">ملاحظة (اختياري)<input class="input" id="dc-note" maxlength="120"></label>
+        <div class="row sheet-foot" style="margin-top:10px;gap:8px">
+          <button class="btn btn-primary" id="dc-save" style="flex:1">${icon("check")} حفظ المستند</button>
+        </div>`);
+      $("#dc-addcat").onclick = async () => {
+        const nm = ($("#dc-newcat").value || "").trim();
+        if (!nm) return toast("اكتب اسم التصنيف", "err");
+        try {
+          const r = await api("docCatSave", { name: nm });
+          const sel = $("#dc-cat");
+          const o = document.createElement("option"); o.value = r.id; o.textContent = r.name; o.selected = true;
+          sel.appendChild(o);
+          $("#dc-newcat").value = "";
+          toast("اتضاف التصنيف", "ok");
+        } catch (e) { toast(e.message || "تعذر الإضافة", "err"); }
+      };
+      $("#dc-save").onclick = async () => {
+        const title = ($("#dc-name").value || "").trim();
+        if (!title) return toast("اكتب الاسم", "err");
+        const sel = $("#dc-cat");
+        const catId = sel.value, catName = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : "";
+        const btn = $("#dc-save");
+        btn.disabled = true; btn.textContent = "جارٍ الحفظ…";
+        try {
+          await api("saveDoc", {
+            title: title, category_id: catId, category: catName,
+            customer_id: ($("#dc-cust").value || ""), invoice_id: S.opts.invoice_id || "",
+            note: ($("#dc-note").value || ""), pages: S.pages
+          });
+          closeOverlay();
+          toast("اتحفظ المستند", "ok");
+          S.pages = [];
+          if (S.opts.onSaved) S.opts.onSaved();
+        } catch (e) {
+          toast(e.message || "تعذر الحفظ", "err");
+          btn.disabled = false; btn.textContent = "حفظ المستند";
+        }
+      };
+    }
+
+    async function fetchDoc(id) {
+      const r = await api("docsList", {});
+      return ((r && r.docs) || []).find(d => String(d.id) === String(id)) || null;
+    }
+
+    async function open(id) {
+      const d = await fetchDoc(id);
+      if (!d) return toast("المستند مش موجود", "err");
+      const n = Math.max(1, num(d.pages));
+      const imgs = [];
+      for (let i = 1; i <= n; i++) {
+        try { const p = await api("docImage", { doc_id: id, page_no: i }); imgs.push(p.base64); }
+        catch (e) { imgs.push(""); }
+      }
+      openSheet(`<div class="sheet-head"><h3>${esc(d.title)}</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+        <p class="tiny muted" style="margin:0 0 8px">${esc(d.category_name || "")} • ${n} صفحة • ${esc((d.created_at || "").slice(0, 10))}${d.invoice_no ? " • فاتورة " + esc(d.invoice_no) : ""}</p>
+        <div id="dv-wrap" style="max-height:60vh;overflow:auto"></div>`);
+      $("#dv-wrap").innerHTML = imgs.map((b, i) => b
+        ? `<div class="tiny muted" style="margin:6px 0 2px">صفحة ${i + 1}</div><img src="data:image/jpeg;base64,${b}" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--line);display:block" alt="">`
+        : `<div class="tiny" style="color:var(--warn)">صفحة ${i + 1} مش متاحة</div>`).join("");
+    }
+
+    async function pdf(id) {
+      const d = await fetchDoc(id);
+      if (!d) return toast("المستند مش موجود", "err");
+      const n = Math.max(1, num(d.pages));
+      const pages = [];
+      for (let i = 1; i <= n; i++) {
+        const p = await api("docImage", { doc_id: id, page_no: i });
+        const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = "data:image/jpeg;base64," + p.base64; });
+        pages.push({ jpeg: p.base64, w: img.width, h: img.height });
+      }
+      const bytes = pdfFromJpegs_(pages);
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = String(d.title || "مستند").replace(/[\\\/:*?"<>|]+/g, "-") + ".pdf";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      toast("الـPDF اتنزّل", "ok");
+    }
+
+    /* التاب: كل المستندات */
+    async function view(root) {
+      root.innerHTML = `<div class="view-head"><div style="flex:1;min-width:0"><h1 style="font-size:18px">مساندات الشركة</h1>
+        <div class="tiny muted">كل مستندات الشركة: استلامات، إيصالات، شيكات، تفويضات، سجل، بطاقة ضريبية، وأي تصنيف تضيفه.</div></div></div>
+        <div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary btn-sm" id="dx-add">${icon("scan")} مستند جديد</button>
+          <select class="select" id="dx-cat" style="max-width:200px"><option value="">كل التصنيفات</option></select>
+          <input class="input" id="dx-q" placeholder="بحث بالاسم…" style="flex:1;min-width:140px">
+        </div></div>
+        <div id="dx-list"><div class="empty"><div class="muted">جارٍ التحميل…</div></div></div>`;
+      const render = async () => {
+        const box = $("#dx-list");
+        box.innerHTML = '<div class="empty"><div class="muted">جارٍ التحميل…</div></div>';
+        let r;
+        try { r = await api("docsList", { q: ($("#dx-q").value || "").trim(), category_id: $("#dx-cat").value || "" }); }
+        catch (e) { box.innerHTML = '<div class="card"><p class="small">' + esc(e.message || "تعذر التحميل") + "</p></div>"; return; }
+        const cats = (r && r.categories) || [];
+        const sel = $("#dx-cat");
+        const keep = sel.value;
+        sel.innerHTML = '<option value="">كل التصنيفات</option>' + cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+        sel.value = keep;
+        const rows = (r && r.docs) || [];
+        if (!rows.length) { box.innerHTML = '<div class="card"><p class="small muted">مفيش مستندات. اضغط «مستند جديد» وصوّر الورقة.</p></div>'; return; }
+        const byCat = {};
+        rows.forEach(d => { (byCat[d.category_name || "بدون تصنيف"] = byCat[d.category_name || "بدون تصنيف"] || []).push(d); });
+        box.innerHTML = Object.keys(byCat).map(cat =>
+          `<div class="card"><h3>${esc(cat)} <span class="badge mute">${byCat[cat].length}</span></h3><div class="doc-files">`
+          + byCat[cat].map(d => `<div class="doc-file" data-did="${esc(d.id)}">
+              <div class="nm">${esc(d.title)}<div class="tiny muted">${num(d.pages)} صفحة • ${esc((d.created_at || "").replace("T", " ").slice(0, 16))}${d.invoice_no ? " • فاتورة " + esc(d.invoice_no) : ""}</div></div>
+              <button class="btn btn-sm dx-open">عرض</button>
+              <button class="btn btn-sm dx-pdf">PDF</button>
+              <button class="btn btn-sm dx-ren">تسمية</button>
+              <button class="icon-btn dx-del" title="مسح">${icon("trash")}</button></div>`).join("")
+          + "</div></div>").join("");
+        box.querySelectorAll(".dx-open").forEach(b => b.onclick = () => open(b.closest(".doc-file").dataset.did));
+        box.querySelectorAll(".dx-pdf").forEach(b => b.onclick = () => pdf(b.closest(".doc-file").dataset.did).catch(e => toast(e.message || "تعذر التصدير", "err")));
+        box.querySelectorAll(".dx-ren").forEach(b => b.onclick = async () => {
+          const did = b.closest(".doc-file").dataset.did;
+          const d = rows.find(x => String(x.id) === String(did));
+          openSheet(`<div class="sheet-head"><h3>تسمية المستند</h3><button class="icon-btn" data-close>${icon("x")}</button></div>
+            <label class="field">الاسم على الدرايف<input class="input" id="dx-newname" value="${esc(d ? d.title : "")}" maxlength="80"></label>
+            <div class="row sheet-foot" style="margin-top:10px"><button class="btn btn-primary" id="dx-savename" style="flex:1">حفظ الاسم</button></div>`);
+          $("#dx-savename").onclick = async () => {
+            const v = ($("#dx-newname").value || "").trim();
+            if (!v) return toast("اكتب الاسم", "err");
+            try { await api("docRename", { id: did, title: v }); closeOverlay(); toast("اتغيّر الاسم", "ok"); render(); }
+            catch (e) { toast(e.message || "تعذر التغيير", "err"); }
+          };
+        });
+        box.querySelectorAll(".dx-del").forEach(b => b.onclick = async () => {
+          const did = b.closest(".doc-file").dataset.did;
+          const okDel = await confirmDlg({ title: "مسح المستند", message: "هيتشال من البرنامج ويتحول للمهملات في درايف.", okText: "مسح", danger: true });
+          if (!okDel) return;
+          try { await api("docDelete", { id: did }); toast("اتمسح", "ok"); render(); }
+          catch (e) { toast(e.message || "تعذر المسح", "err"); }
+        });
+      };
+      $("#dx-add").onclick = () => start({ onSaved: render });
+      $("#dx-cat").onchange = render;
+      let t = null;
+      $("#dx-q").oninput = () => { clearTimeout(t); t = setTimeout(render, 300); };
+      await render();
+    }
+
+    return { capture: start, open, pdf, view };
+  })();
+
+  VIEWS.docs = async function (view) { await window.DOCS.view(view); };
+
 VIEWS["amazon-us"] = amzTab("US");
 
 </script>
